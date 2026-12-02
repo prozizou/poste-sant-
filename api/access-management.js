@@ -35,10 +35,10 @@ function ajouterMois(ts,mois){
 // 18 du mois M+1 inclus ; sans paiement, l'accès tombe tout seul après le 18.
 // Heure du Sénégal = UTC : les dates sont calculées en UTC.
 const ABONNEMENT=Object.freeze({
- montant:22000,
+ montant:22220,
  jour_debut:10,
  jour_limite:18,
- wave_url:'https://pay.wave.com/m/M_sn_6W-tuxFYYkZa/c/sn/?amount=22000'
+ wave_url:'https://pay.wave.com/m/M_sn_6W-tuxFYYkZa/c/sn/?amount=22220'
 });
 const MOIS=/^\d{4}-(0[1-9]|1[0-2])$/;
 const moisCourant=(ts=Date.now())=>new Date(ts).toISOString().slice(0,7);

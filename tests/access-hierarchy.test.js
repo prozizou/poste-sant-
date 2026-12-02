@@ -185,8 +185,8 @@ test('Abonnement Wave : visibilité du 10 au 18, validation true/false par le su
  const admin=await identity(db,user('admin'));
  const cash=await identity(db,user('cash'));
  const mois=moisCourant();
- assert.equal(ABONNEMENT.montant,22000);
- assert.match(ABONNEMENT.wave_url,/^https:\/\/pay\.wave\.com\/.*amount=22000$/);
+ assert.equal(ABONNEMENT.montant,22220);
+ assert.match(ABONNEMENT.wave_url,/^https:\/\/pay\.wave\.com\/.*amount=22220$/);
  // Plus de déclaration côté admin : seul le superadmin valide true/false.
  await assert.rejects(perform(db,authMock,admin,{action:'declareSubscription'}),/non reconnue/);
  let vue=await listing(db,authMock,admin,'abonnement');
