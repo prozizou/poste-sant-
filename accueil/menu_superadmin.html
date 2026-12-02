@@ -429,7 +429,7 @@ function renderVillage(v){
     return card;
 }
 
-let ABO={mois:new Date().toISOString().slice(0,7),jour_limite:18,apres_limite:false,montant:22000};
+let ABO={mois:new Date().toISOString().slice(0,7),jour_limite:18,apres_limite:false,montant:22220};
 const nomMois=m=>new Date((m||ABO.mois)+'-01T12:00:00Z').toLocaleDateString('fr-FR',{month:'long',year:'numeric',timeZone:'UTC'});
 function renderAboBanner(villages){
     const impayes=villages.filter(v=>v.abonnement?.paye!==true).length;
