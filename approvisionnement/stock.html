@@ -76,6 +76,8 @@
         .al .al-n{font-weight:800;font-size:.95rem;min-width:22px;text-align:center;}
         .al .al-t{flex:1;font-size:.8rem;font-weight:600;min-width:0;}
         .al .al-t small{display:block;font-weight:500;color:var(--muted);font-size:.7rem;}
+        .al .al-m{text-align:right;font-weight:800;font-size:.8rem;white-space:nowrap;}
+        .al .al-m small{display:block;font-weight:500;color:var(--muted);font-size:.66rem;}
         .al .icon{width:15px;height:15px;color:var(--muted);}
         .al.crit{background:var(--danger-bg);border-color:var(--danger-line);} .al.crit .al-n{color:var(--danger);}
         .al.high{background:var(--soon-bg);border-color:var(--soon-line);} .al.high .al-n{color:var(--soon);}
@@ -855,8 +857,14 @@ function toutRendre() {
 function rendreKPI() {
     const arr = Object.values(allStock).filter(m => !m.archive);
     let val = 0, faibles = 0, ruptures = 0, expires = 0, bientot = 0, urgents = 0, qteExp = 0, nbLots = 0;
+    // Montants par rubrique (au prix de vente, comme la valeur du stock).
+    let mExp = 0, mRupt = 0, mUrg = 0, mFaib = 0;
     arr.forEach(m => {
-        const e = etat(m);
+        const e = etat(m), pu = num(m.prix_unitaire);
+        mExp += e.qteExpiree * pu;
+        if (e.Q <= 0) mRupt += e.seuil * pu;
+        else if (e.faible) mFaib += Math.max(0, e.seuil - e.Q) * pu;
+        mUrg += e.lots.filter(l => l.restant > 0 && joursAvant(l.date_peremption) >= 0 && joursAvant(l.date_peremption) <= J_URGENT).reduce((s, l) => s + l.restant, 0) * pu;
         val += e.valeur;
         nbLots += e.lots.filter(l => l.restant > 0 && !l.hors).length;
         if (e.Q <= 0) ruptures++; else if (e.faible) faibles++;
@@ -876,13 +884,13 @@ function rendreKPI() {
 
     // Alertes classées par priorité — chacune ouvre la liste filtrée.
     const al = [];
-    if (expires)  al.push({ c: 'crit', n: expires,  t: `produit${expires > 1 ? 's' : ''} avec un lot expiré`, s: `${fmt(qteExp)} unité(s) à retirer du stock`, f: 'e:expired' });
-    if (ruptures) al.push({ c: 'crit', n: ruptures, t: `produit${ruptures > 1 ? 's' : ''} en rupture`, s: 'Réapprovisionnement urgent', f: 'e:rupture' });
-    if (urgents)  al.push({ c: 'high', n: urgents,  t: `produit${urgents > 1 ? 's' : ''} expire${urgents > 1 ? 'nt' : ''} dans moins de ${J_URGENT} jours`, s: 'À écouler en priorité (FEFO)', f: 'e:soon' });
-    if (faibles)  al.push({ c: 'warn', n: faibles,  t: `produit${faibles > 1 ? 's' : ''} sous le seuil minimum`, s: 'À réapprovisionner', f: 'e:low' });
+    if (expires)  al.push({ c: 'crit', n: expires,  t: `produit${expires > 1 ? 's' : ''} avec un lot expiré`, s: `${fmt(qteExp)} unité(s) à retirer du stock`, f: 'e:expired', m: mExp, ml: 'Perte' });
+    if (ruptures) al.push({ c: 'crit', n: ruptures, t: `produit${ruptures > 1 ? 's' : ''} en rupture`, s: 'Réapprovisionnement urgent', f: 'e:rupture', m: mRupt, ml: 'À racheter (seuil)' });
+    if (urgents)  al.push({ c: 'high', n: urgents,  t: `produit${urgents > 1 ? 's' : ''} expire${urgents > 1 ? 'nt' : ''} dans moins de ${J_URGENT} jours`, s: 'À écouler en priorité (FEFO)', f: 'e:soon', m: mUrg, ml: 'Valeur à écouler' });
+    if (faibles)  al.push({ c: 'warn', n: faibles,  t: `produit${faibles > 1 ? 's' : ''} sous le seuil minimum`, s: 'À réapprovisionner', f: 'e:low', m: mFaib, ml: 'À racheter (seuil)' });
     document.getElementById('alerts').innerHTML = al.map(a => `
         <button type="button" class="al ${a.c}" data-filtre="${a.f}">
-            <span class="al-n num">${a.n}</span><span class="al-t">${esc(a.t)}<small>${esc(a.s)}</small></span>${I.chev}
+            <span class="al-n num">${a.n}</span><span class="al-t">${esc(a.t)}<small>${esc(a.s)}</small></span><span class="al-m num">${fcfa(a.m)}<small>${esc(a.ml)}</small></span>${I.chev}
         </button>`).join('');
 }
 document.getElementById('alerts').addEventListener('click', (e) => {
