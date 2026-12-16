@@ -336,22 +336,6 @@
             <svg class="icon module-row-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
         </div>
 
-        <!-- Module 6 — Supervision du site -->
-        <div class="module-row">
-            <a class="module-row-link" href="supervision.html" aria-label="Ouvrir Supervision du site"></a>
-            <div class="module-row-icon">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            </div>
-            <div class="module-row-text">
-                <h3>Supervision du site</h3>
-                <div class="sub">Lenteurs, erreurs et pistes d'amélioration</div>
-            </div>
-            <button type="button" class="module-row-info" onclick="openInfoModal('supervision')" aria-label="En savoir plus">
-                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-            </button>
-            <svg class="icon module-row-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-        </div>
-
     </div>
 </main>
 
@@ -442,14 +426,6 @@ const MODULE_INFO = {
         desc: "Annuler un ticket de consultation ou une vente de médicaments enregistrés par erreur (ou suite au désistement d'un client), avec retour automatique des médicaments en stock. Ces annulations n'affectent jamais le bilan.",
         tags: ['Annulation ticket', 'Retour en stock', 'Motif tracé', 'Bilan préservé'],
         href: '../annulation/annulation.html',
-    },
-    supervision: {
-        icon: '<svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
-        title: 'Supervision du site',
-        sub: 'Module 6 — Performances et erreurs',
-        desc: "Mesures relevées sur les appareils réels de l'équipe : vitesse d'affichage des pages, réactivité, lenteurs du serveur et de la base Firebase, erreurs, requêtes en échec, fichiers lourds, coupures réseau. La page propose des pistes classées par priorité pour accélérer le site et un diagnostic immédiat de l'appareil. Mesures conservées 14 jours.",
-        tags: ['Lenteurs', 'Erreurs', 'Requêtes', 'Firebase', 'Recommandations', 'Diagnostic'],
-        href: 'supervision.html',
     },
 };
 

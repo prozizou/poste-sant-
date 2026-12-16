@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { nettoyer, enregistrer, purger, lire, jour, supprimerTout } = require('../api/monitoring.js').__test;
+const { nettoyer, enregistrer, purger, lire, lireVillages, listeVillages, jour, supprimerTout, superAdmin } = require('../api/monitoring.js').__test;
 const root = path.join(__dirname, '..');
 
 // Base RTDB minimale : update multi-chemins et requêtes orderByKey.
@@ -28,6 +28,7 @@ function fakeDb(state = {}) {
       return { val: () => keys.length ? Object.fromEntries(keys.map(k => [k, at(p)[k]])) : null };
     },
     update: async obj => { for (const [k, v] of Object.entries(obj)) put(p + '/' + k, v); },
+    set: async v => put(p, v),
   });
   return { state, ref: p => query(p) };
 }
@@ -85,11 +86,38 @@ test('Supervision : purge au-delà de 14 jours et lecture de la période demand�
   assert.equal(jour(now), '2026-12-16');
 });
 
-test('Supervision : « Tout supprimer » n’efface que les mesures du village', async () => {
-  const db = fakeDb({ monitoring: { diandioly: { '2026-12-16': { a: { k: 'page' } } }, autre: { '2026-12-16': { b: { k: 'page' } } } }, villages: { diandioly: { db_pharmacie_stock: { x: 1 } } } });
+test('Supervision : « Tout supprimer » efface un village ou tous, jamais les données du poste', async () => {
+  const etat = () => ({ monitoring: { diandioly: { '2026-12-16': { a: { k: 'page' } } }, autre: { '2026-12-16': { b: { k: 'page' } } } }, villages: { diandioly: { db_pharmacie_stock: { x: 1 } } } });
+  const db = fakeDb(etat());
   await supprimerTout(db, 'diandioly');
   assert.deepEqual(Object.keys(db.state.monitoring), ['autre']);
-  assert.deepEqual(db.state.villages.diandioly.db_pharmacie_stock, { x: 1 });
+  const tous = fakeDb(etat());
+  await supprimerTout(tous, '');
+  assert.equal(tous.state.monitoring, undefined);
+  assert.deepEqual(tous.state.villages.diandioly.db_pharmacie_stock, { x: 1 });
+});
+
+test('Supervision : lecture de tous les villages, chaque mesure porte son village', async () => {
+  const now = Date.parse('2026-12-16T10:00:00Z');
+  const db = fakeDb({
+    villages_registry: { diandioly: { nom: 'Diandioly' }, 'keur-moussa': { nom: 'Keur Moussa' } },
+    monitoring: { diandioly: { '2026-12-16': { a: { k: 'page', c: 1 } } }, 'keur-moussa': { '2026-12-15': { b: { k: 'err', c: 2 } } } },
+  });
+  const v = await listeVillages(db);
+  assert.deepEqual(v, [{ id: 'diandioly', nom: 'Diandioly' }, { id: 'keur-moussa', nom: 'Keur Moussa' }]);
+  const ev = await lireVillages(db, v.map(x => x.id), 7, now);
+  assert.deepEqual(ev.map(e => [e.v, e.c]), [['keur-moussa', 2], ['diandioly', 1]]);
+});
+
+test('Supervision : lecture et suppression réservées au super administrateur', async () => {
+  const { OWNER_EMAIL } = require('../api/_access.js');
+  const db = fakeDb({
+    db_users: { boss: { role: 'superadmin', active: true }, chef: { role: 'admin', active: true, village_id: 'diandioly' } },
+    superadmins: { boss: { active: true, email: OWNER_EMAIL } },
+    villages_registry: { diandioly: { active: true, nom: 'Diandioly' } },
+  });
+  assert.equal((await superAdmin(db, { uid: 'boss', email: OWNER_EMAIL })).global, true);
+  await assert.rejects(superAdmin(db, { uid: 'chef', email: 'chef@example.test' }), /super administrateur/);
 });
 
 test('Supervision : le script de mesure est chargé sur chaque page et mis en cache', () => {

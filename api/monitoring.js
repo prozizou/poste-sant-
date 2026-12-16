@@ -1,14 +1,16 @@
 'use strict';
 // Supervision des performances et des erreurs du site.
 //   POST : chaque appareil connecté envoie ses mesures (perf-monitor.js).
-//   GET  : l'administrateur du village lit les mesures des derniers jours
-//          (accueil/supervision.html).
+//   GET    : le super administrateur lit les mesures des derniers jours,
+//            d'un village ou de tous (accueil/supervision.html).
+//   DELETE : le super administrateur efface les mesures d'un village ou de tous.
 // Les mesures sont rangées hors des données métier, sous
 // monitoring/{villageId}/{AAAA-MM-JJ}/{clé}, et conservées 14 jours.
 // Les règles RTDB n'ouvrent pas ce nœud aux navigateurs : seul le serveur
 // (SDK Admin) y écrit et le lit, après vérification du compte.
 const { readJsonBody, privateResponse } = require('./_http.js');
 const { identifierVillage } = require('./_village.js');
+const { identity, SLUG, forbidden } = require('./_access.js');
 
 const RETENTION_JOURS = 14;
 const MAX_EVENTS = 60;
@@ -97,8 +99,30 @@ async function purger(db, villageId, now = Date.now()) {
   return anciens.length;
 }
 
+// villageId vide : toutes les mesures de tous les villages.
 async function supprimerTout(db, villageId) {
-  await db.ref('monitoring').update({ [villageId]: null });
+  if (villageId) await db.ref('monitoring').update({ [villageId]: null });
+  else await db.ref('monitoring').set(null);
+}
+
+async function listeVillages(db) {
+  const reg = (await db.ref('villages_registry').once('value')).val() || {};
+  return Object.entries(reg).filter(([id]) => SLUG.test(id))
+    .map(([id, v]) => ({ id, nom: String(v?.nom || id).slice(0, 100) }))
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+}
+
+// Lecture d'un village, ou de tous (chaque mesure porte alors son village).
+async function lireVillages(db, ids, jours, now = Date.now()) {
+  const lots = await Promise.all(ids.map(async id => (await lire(db, id, jours, now)).map(e => ({ ...e, v: id }))));
+  return lots.flat().sort((a, b) => (b.c || 0) - (a.c || 0)).slice(0, MAX_LECTURE);
+}
+
+// Lecture et suppression réservées au super administrateur.
+async function superAdmin(db, user) {
+  const actor = await identity(db, user);
+  if (!actor.global) throw forbidden('Réservé au super administrateur.');
+  return actor;
 }
 
 async function lire(db, villageId, jours, now = Date.now()) {
@@ -120,22 +144,23 @@ module.exports = async (req, res) => {
     let user;
     try { user = await auth.verifyIdToken(token[1]); } catch { throw fail(401, 'Session invalide.'); }
 
-    // Suppression de toutes les mesures du village (administrateur seulement).
-    if (req.method === 'DELETE') {
-      const { villageId } = await identifierVillage(db, user, ['admin']);
-      await supprimerTout(db, villageId);
-      return res.status(200).json({ ok: true });
-    }
-
-    if (req.method === 'GET') {
+    if (req.method === 'GET' || req.method === 'DELETE') {
       const t0 = Date.now();
-      const { villageId } = await identifierVillage(db, user, ['admin']);
+      await superAdmin(db, user);
       const q = req.query || Object.fromEntries(new URL(req.url, 'http://x').searchParams);
+      const village = String(q.village || '');
+      if (village && !SLUG.test(village)) throw fail(422, 'Village invalide.');
+      if (req.method === 'DELETE') {
+        await supprimerTout(db, village);
+        return res.status(200).json({ ok: true });
+      }
       // Mesure du temps de réponse de l'API (diagnostic de l'appareil).
       if (q.ping) return res.status(200).json({ ok: true, serveur_ms: Date.now() - t0, region: process.env.VERCEL_REGION || '' });
       const jours = Math.min(Math.max(parseInt(q.jours, 10) || 7, 1), RETENTION_JOURS);
-      const events = await lire(db, villageId, jours);
-      return res.status(200).json({ jours, events, genere: Date.now(), region: process.env.VERCEL_REGION || '' });
+      const villages = await listeVillages(db);
+      const ids = village ? [village] : villages.map(v => v.id);
+      const events = await lireVillages(db, ids, jours);
+      return res.status(200).json({ jours, village, villages, events, genere: Date.now(), region: process.env.VERCEL_REGION || '' });
     }
 
     const { villageId, role } = await identifierVillage(db, user);
@@ -150,4 +175,4 @@ module.exports = async (req, res) => {
     return res.status(e.status || 500).json({ error: e.status ? e.message : 'Service temporairement indisponible.' });
   }
 };
-module.exports.__test = { nettoyer, enregistrer, purger, lire, jour, supprimerTout };
+module.exports.__test = { nettoyer, enregistrer, purger, lire, lireVillages, listeVillages, jour, supprimerTout, superAdmin };
