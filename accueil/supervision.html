@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <script src="/perf-monitor.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supervision du site – Poste de santé</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary:#1a3a5c; --primary-light:#2b5580; --primary-bg:#eaf0f6;
+            --good:#0b8a5f; --good-bg:#e6f7f1; --good-line:#b9e4d3;
+            --warn:#b86e00; --warn-bg:#fef6e7; --warn-line:#f1d9a8;
+            --bad:#c0392b; --bad-bg:#fdf1f0; --bad-line:#f0c4bf;
+            --bg:#f4f6f8; --card:#ffffff; --text:#1e2a38; --muted:#6b7a8d; --border:#d8e0e8;
+        }
+        *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+        html,body{max-width:100%;overflow-x:hidden;overflow-x:clip;}
+        body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:15px;}
+        .icon{width:1em;height:1em;display:inline-block;vertical-align:-.15em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;}
+        .num{font-variant-numeric:tabular-nums;}
+
+        .topbar{background:var(--primary);color:#fff;padding:0 16px;height:56px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 10px rgba(26,58,92,.25);position:sticky;top:0;z-index:100;}
+        .back{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.28);color:#fff;text-decoration:none;flex-shrink:0;}
+        .topbar h1{font-size:1rem;font-weight:700;line-height:1.2;}
+        .topbar p{font-size:.72rem;opacity:.78;}
+        .refresh{margin-left:auto;background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.28);color:#fff;border-radius:9px;height:36px;padding:0 12px;font:inherit;font-size:.8rem;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer;}
+
+        .main{padding:16px;max-width:820px;margin:0 auto;}
+        .periods{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center;}
+        .periods button{border:1.5px solid var(--border);background:var(--card);color:var(--text);border-radius:20px;padding:6px 14px;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;}
+        .periods button.on{background:var(--primary);border-color:var(--primary);color:#fff;}
+        .periods .meta{margin-left:auto;font-size:.72rem;color:var(--muted);}
+
+        .sec{margin-bottom:22px;}
+        .sec-t{font-size:.76rem;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px;}
+        .sec-s{font-size:.76rem;color:var(--muted);margin-bottom:10px;line-height:1.45;}
+        .card{background:var(--card);border:1px solid var(--border);border-radius:12px;}
+
+        .vitals{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+        @media(min-width:640px){.vitals{grid-template-columns:repeat(4,1fr);}}
+        .vital{padding:12px 13px;border-left:4px solid var(--border);}
+        .vital.good{border-left-color:var(--good);} .vital.warn{border-left-color:var(--warn);} .vital.bad{border-left-color:var(--bad);}
+        .vital .l{font-size:.7rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;}
+        .vital .v{font-size:1.35rem;font-weight:800;margin-top:3px;line-height:1.1;}
+        .vital.good .v{color:var(--good);} .vital.warn .v{color:var(--warn);} .vital.bad .v{color:var(--bad);}
+        .vital .s{font-size:.7rem;color:var(--muted);margin-top:3px;}
+        .pill{display:inline-block;font-size:.66rem;font-weight:700;padding:2px 8px;border-radius:20px;}
+        .pill.good{background:var(--good-bg);color:var(--good);} .pill.warn{background:var(--warn-bg);color:var(--warn);} .pill.bad{background:var(--bad-bg);color:var(--bad);} .pill.na{background:var(--bg);color:var(--muted);}
+
+        .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px;}
+        @media(min-width:640px){.kpis{grid-template-columns:repeat(4,1fr);}}
+        .kpi{padding:11px 13px;}
+        .kpi .l{font-size:.68rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;}
+        .kpi .v{font-size:1.15rem;font-weight:800;color:var(--primary);margin-top:2px;}
+        .kpi .s{font-size:.68rem;color:var(--muted);}
+        .kpi.bad .v{color:var(--bad);}
+
+        .recos{display:flex;flex-direction:column;gap:8px;}
+        .reco{padding:12px 14px;border:1px solid;border-radius:12px;}
+        .reco.bad{background:var(--bad-bg);border-color:var(--bad-line);}
+        .reco.warn{background:var(--warn-bg);border-color:var(--warn-line);}
+        .reco.good{background:var(--good-bg);border-color:var(--good-line);}
+        .reco-h{display:flex;align-items:flex-start;gap:8px;}
+        .reco-h b{font-size:.88rem;flex:1;}
+        .reco .lev{font-size:.64rem;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);white-space:nowrap;margin-top:2px;}
+        .reco p{font-size:.8rem;line-height:1.5;margin-top:4px;}
+        .reco p.fix{color:var(--text);} .reco p.fix::before{content:'→ ';font-weight:800;}
+
+        .rows{overflow:hidden;}
+        .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 14px;border-top:1px solid var(--border);align-items:center;}
+        .row:first-child{border-top:none;}
+        .row .n{font-size:.84rem;font-weight:700;overflow-wrap:anywhere;}
+        .row .d{font-size:.72rem;color:var(--muted);grid-column:1/-1;line-height:1.45;overflow-wrap:anywhere;}
+        .row .r{font-size:.84rem;font-weight:800;text-align:right;white-space:nowrap;}
+        .empty{padding:16px 14px;font-size:.8rem;color:var(--muted);text-align:center;}
+        details.row{display:block;}
+        details.row summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;cursor:pointer;list-style:none;}
+        details.row summary::-webkit-details-marker{display:none;}
+        details pre{margin-top:8px;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:.68rem;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text);}
+
+        .bars{padding:10px 14px;display:flex;flex-direction:column;gap:7px;}
+        .bar{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;font-size:.76rem;}
+        .bar .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+        .bar .track{height:8px;border-radius:4px;background:var(--bg);overflow:hidden;}
+        .bar .fill{height:100%;background:var(--primary-light);border-radius:4px;}
+        .bar .c{font-weight:700;min-width:38px;text-align:right;}
+
+        .grid2{display:grid;grid-template-columns:1fr;gap:10px;}
+        @media(min-width:640px){.grid2{grid-template-columns:1fr 1fr;}}
+        .sub-t{font-size:.74rem;font-weight:800;padding:10px 14px 0;color:var(--primary);}
+
+        .diag{padding:12px 14px;}
+        .diag-btn{display:inline-flex;align-items:center;gap:7px;padding:10px 16px;background:var(--primary);color:#fff;border:none;border-radius:9px;font:inherit;font-size:.84rem;font-weight:700;cursor:pointer;}
+        .diag-btn[disabled]{opacity:.6;cursor:wait;}
+        .diag-out{margin-top:10px;display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:.8rem;}
+        .diag-out span:nth-child(even){font-weight:800;text-align:right;}
+        .links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}
+        .links a{font-size:.78rem;font-weight:700;color:var(--primary);background:var(--primary-bg);padding:7px 12px;border-radius:8px;text-decoration:none;}
+
+        .state{padding:30px 16px;text-align:center;color:var(--muted);font-size:.85rem;}
+        .state.err{color:var(--bad);}
+    </style>
+</head>
+<body>
+<nav class="topbar">
+    <a class="back" href="menu_admin.html" aria-label="Retour au tableau de bord">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+    </a>
+    <div>
+        <h1>Supervision du site</h1>
+        <p>Lenteurs, erreurs et pistes d'amélioration</p>
+    </div>
+    <button type="button" class="refresh" id="refresh">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        Actualiser
+    </button>
+</nav>
+
+<main class="main">
+    <div class="periods" id="periods">
+        <button type="button" data-j="1">24 h</button>
+        <button type="button" data-j="7" class="on">7 jours</button>
+        <button type="button" data-j="14">14 jours</button>
+        <span class="meta" id="meta"></span>
+    </div>
+
+    <div id="content"><div class="state">Chargement des mesures…</div></div>
+
+    <section class="sec">
+        <div class="sec-t">Diagnostic de cet appareil</div>
+        <div class="sec-s">Mesure immédiate depuis ce téléphone ou cet ordinateur : temps de réponse du serveur, de la base Firebase et qualité de la connexion.</div>
+        <div class="card diag">
+            <button type="button" class="diag-btn" id="diag-btn">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                Lancer le diagnostic
+            </button>
+            <div class="diag-out" id="diag-out"></div>
+            <div class="links">
+                <a id="psi-link" href="#" target="_blank" rel="noopener">Analyse Google PageSpeed Insights ↗</a>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script type="module">
+import { auth, db } from '../firebase-config.js';
+import { roleServeur } from '../role-server.js';
+import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js';
+import { ref, get } from 'https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js';
+
+// ── Utilitaires ─────────────────────────────────────────────────────────
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const fmt = n => Math.round(Number(n) || 0).toLocaleString('fr-FR');
+const sec = ms => ms >= 1000 ? (ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' s' : fmt(ms) + ' ms';
+const kb = k => k >= 1024 ? (k / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Mo' : fmt(k) + ' Ko';
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const quand = ts => new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+function centile(arr, p) {
+    const v = arr.filter(x => Number.isFinite(x) && x > 0).sort((a, b) => a - b);
+    if (!v.length) return 0;
+    return v[Math.min(v.length - 1, Math.ceil(p / 100 * v.length) - 1)];
+}
+const p75 = a => centile(a, 75);
+
+const NOMS_PAGES = {
+    '/': 'Connexion', '/index.html': 'Connexion',
+    '/accueil/menu_admin.html': 'Accueil administration', '/accueil/menu_caissier.html': 'Accueil caisse',
+    '/accueil/menu_tresorier.html': 'Accueil trésorier', '/accueil/menu_icp.html': 'Tableau de bord ICP',
+    '/accueil/menu_superadmin.html': 'Super administration', '/accueil/equipe.html': 'Équipe',
+    '/accueil/supervision.html': 'Supervision', '/facturation/facturation.html': 'Facturation',
+    '/approvisionnement/stock.html': 'Approvisionnement', '/planif_rapport/rapports.html': 'Planification & Rapports',
+    '/planif_rapport/depenses.html': 'Dépenses & Bilan', '/annulation/annulation.html': 'Retours & Annulations',
+    '/offline.html': 'Hors ligne',
+};
+const nomPage = p => NOMS_PAGES[p] || p || '—';
+const ROLES = { admin: 'Admin', caissier: 'Caissier', tresorier: 'Trésorier', icp: 'ICP' };
+
+// Seuils Google (Core Web Vitals, 75e centile).
+const SEUILS = {
+    lcp: [2500, 4000], fcp: [1800, 3000], inp: [200, 500], cls: [0.1, 0.25], ttfb: [800, 1800], fb: [500, 1500],
+};
+const niveau = (k, v) => !v && k !== 'cls' ? 'na' : v <= SEUILS[k][0] ? 'good' : v <= SEUILS[k][1] ? 'warn' : 'bad';
+const LIB = { good: 'Bon', warn: 'À améliorer', bad: 'Lent', na: 'Pas de mesure' };
+
+// ── Données ─────────────────────────────────────────────────────────────
+let jours = 7;
+let utilisateur = null;
+async function api(query) {
+    const u = auth.currentUser; if (!u) throw new Error('Session expirée.');
+    const r = await fetch('/api/monitoring?' + query, { cache: 'no-store', headers: { Authorization: 'Bearer ' + await u.getIdToken() } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Erreur ' + r.status);
+    return d;
+}
+
+async function charger() {
+    const box = document.getElementById('content');
+    box.innerHTML = '<div class="state">Chargement des mesures…</div>';
+    try {
+        const d = await api('jours=' + jours);
+        document.getElementById('meta').textContent = `${fmt(d.events.length)} mesures · mis à jour ${quand(d.genere)}`;
+        box.innerHTML = rendre(analyser(d.events), d);
+    } catch (e) {
+        box.innerHTML = `<div class="state err">Impossible de charger les mesures : ${esc(e.message)}</div>`;
+    }
+}
+
+function analyser(ev) {
+    const pages = ev.filter(e => e.k === 'page');
+    const errs = ev.filter(e => e.k === 'err');
+    const reqs = ev.filter(e => e.k === 'req');
+    const res = ev.filter(e => e.k === 'res');
+    const col = (arr, k) => arr.map(e => Number(e[k]) || 0);
+
+    const A = {
+        pages, errs, reqs, res,
+        vues: pages.length,
+        appareils: new Set(ev.map(e => e.d).filter(Boolean)).size,
+        lcp: p75(col(pages, 'lcp')), fcp: p75(col(pages, 'fcp')), inp: p75(col(pages, 'inp')),
+        cls: centile(pages.map(e => (Number(e.cls) || 0) + 1e-9), 75), ttfb: p75(col(pages, 'ttfb')),
+        load: p75(col(pages, 'load')), fb: p75(col(pages, 'fb')), fbc: p75(col(pages, 'fbc')),
+        fbd: pages.reduce((s, e) => s + (e.fbd || 0), 0), off: pages.reduce((s, e) => s + (e.off || 0), 0),
+        poids: p75(col(pages, 'kb')), lt: pages.reduce((s, e) => s + (e.lt || 0), 0),
+        ltms: pages.length ? pages.reduce((s, e) => s + (e.ltms || 0), 0) / pages.length : 0,
+        cache: pct(pages.reduce((s, e) => s + (e.cres || 0), 0), pages.reduce((s, e) => s + (e.nres || 0), 0)),
+        third: pages.length ? Math.max(...pages.map(e => e.third || 0)) : 0,
+    };
+    if (A.cls < 1e-6) A.cls = 0;
+
+    // Par page
+    const pp = {};
+    pages.forEach(e => { (pp[e.p] ||= []).push(e); });
+    const errParPage = {};
+    errs.forEach(e => { errParPage[e.p] = (errParPage[e.p] || 0) + 1; });
+    A.parPage = Object.entries(pp).map(([p, l]) => ({
+        p, n: l.length, lcp: p75(col(l, 'lcp')), load: p75(col(l, 'load')), inp: p75(col(l, 'inp')),
+        kb: p75(col(l, 'kb')), fb: p75(col(l, 'fb')), err: errParPage[p] || 0,
+    })).sort((a, b) => b.lcp - a.lcp);
+
+    // Erreurs groupées
+    const eg = {};
+    errs.forEach(e => {
+        const key = e.t + '|' + e.m;
+        const g = eg[key] ||= { t: e.t, m: e.m, n: 0, pages: new Set(), roles: new Set(), appareils: new Set(), last: 0, st: '', s: '', l: 0 };
+        g.n++; g.pages.add(e.p); if (e.r) g.roles.add(e.r); if (e.d) g.appareils.add(e.d);
+        if ((e.c || 0) > g.last) { g.last = e.c; g.st = e.st || g.st; g.s = e.s || g.s; g.l = e.l || g.l; }
+    });
+    A.erreurs = Object.values(eg).sort((a, b) => b.n - a.n);
+
+    // Requêtes par adresse (échantillons individuels + résumés de page)
+    const rg = {};
+    reqs.forEach(e => { const g = rg[e.u] ||= { u: e.u, ms: [], fail: 0 }; g.ms.push(e.ms); if (!e.st || e.st >= 400) g.fail++; });
+    A.requetes = Object.values(rg).map(g => ({ u: g.u, n: g.ms.length, p50: centile(g.ms, 50), p95: centile(g.ms, 95), max: Math.max(...g.ms), fail: g.fail }))
+        .sort((a, b) => b.p95 - a.p95);
+    A.reqFail = reqs.filter(e => !e.st || e.st >= 400).length;
+
+    // Ressources lourdes / lentes
+    const xg = {};
+    res.forEach(e => { const g = xg[e.u] ||= { u: e.u, t: e.t, kb: 0, ms: [], z: 1, n: 0 }; g.n++; g.kb = Math.max(g.kb, e.kb); g.ms.push(e.ms); if (e.z === 0) g.z = 0; });
+    A.ressources = Object.values(xg).map(g => ({ ...g, ms: centile(g.ms, 75) })).sort((a, b) => b.kb - a.kb);
+
+    // Appareils et réseau
+    const compte = (arr, f) => { const m = {}; arr.forEach(e => { const k = f(e); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+    A.reseaux = compte(pages, e => ({ 'slow-2g': '2G lente', '2g': '2G', '3g': '3G', '4g': '4G / Wi-Fi' }[e.net] || (e.net ? e.net : 'Inconnu')));
+    A.navs = compte(pages, e => e.ua);
+    A.versions = compte(pages, e => e.ver || 'Sans cache hors ligne');
+    A.roles = compte(pages, e => ROLES[e.r] || e.r);
+    A.faibles = pages.filter(e => e.mem && e.mem <= 2).length;
+    A.lents = pages.filter(e => ['slow-2g', '2g', '3g'].includes(e.net)).length;
+    return A;
+}
+
+// ── Recommandations (leviers : infrastructure, cache, médias, code) ─────
+function recommandations(A) {
+    const R = [];
+    const add = (c, lev, t, constat, action) => R.push({ c, lev, t, constat, action });
+    const pire = A.parPage[0];
+    if (A.lcp > SEUILS.lcp[0]) add(A.lcp > SEUILS.lcp[1] ? 'bad' : 'warn', 'Code & médias', 'Les pages mettent du temps à s’afficher',
+        `75 % des affichages prennent jusqu’à ${sec(A.lcp)} (objectif Google : moins de 2,5 s)${pire ? `. Page la plus lente : ${esc(nomPage(pire.p))} (${sec(pire.lcp)})` : ''}.`,
+        'Réduire le JavaScript chargé au démarrage de cette page, afficher d’abord le contenu utile puis charger le reste en différé.');
+    if (A.ttfb > SEUILS.ttfb[0]) add(A.ttfb > SEUILS.ttfb[1] ? 'bad' : 'warn', 'Hébergement & réseau', 'Le serveur répond lentement (TTFB)',
+        `Premier octet reçu après ${sec(A.ttfb)} au 75e centile (objectif : moins de 0,8 s).`,
+        'Vérifier la région d’hébergement Vercel (la plus proche du Sénégal : Paris, cdg1) et que les pages sont servies depuis le cache du téléphone (Service Worker).');
+    if (A.fb > SEUILS.fb[0]) add(A.fb > SEUILS.fb[1] ? 'bad' : 'warn', 'Hébergement & réseau', 'La base de données Firebase est lente à répondre',
+        `Première lecture Firebase : ${sec(A.fb)} au 75e centile${A.fbc ? `, connexion temps réel établie après ${sec(A.fbc)}` : ''}.`,
+        'La base actuelle (…default-rtdb.firebaseio.com) est hébergée aux États-Unis. Une base en Europe (europe-west1, Belgique) réduirait la latence depuis le Sénégal.');
+    if (A.inp > SEUILS.inp[0]) add(A.inp > SEUILS.inp[1] ? 'bad' : 'warn', 'Code', 'Les boutons réagissent avec retard',
+        `Délai de réaction aux clics : ${sec(A.inp)} au 75e centile (objectif : moins de 200 ms).`,
+        'Découper les traitements lourds (calculs de rapports, filtres de listes) pour ne pas bloquer l’écran.');
+    if (A.ltms > 300) add(A.ltms > 1000 ? 'bad' : 'warn', 'Code', 'Le téléphone est bloqué par des calculs longs',
+        `En moyenne ${sec(A.ltms)} de « tâches longues » par page visitée (${fmt(A.lt)} au total).`,
+        'Alléger les scripts : charger les bibliothèques (Excel, PDF) seulement à l’ouverture de la fonction concernée.');
+    if (A.cls > SEUILS.cls[0]) add(A.cls > SEUILS.cls[1] ? 'bad' : 'warn', 'Code', 'L’affichage « saute » pendant le chargement',
+        `Score de stabilité (CLS) : ${A.cls.toLocaleString('fr-FR')} (objectif : moins de 0,1).`,
+        'Réserver la place des images, cartes et bandeaux avant que leurs données arrivent.');
+    const images = A.ressources.filter(r => r.t === 'img' && r.kb >= 150);
+    if (images.length) add(images.some(r => r.kb >= 500) ? 'bad' : 'warn', 'Médias', `${images.length} image${images.length > 1 ? 's' : ''} trop lourde${images.length > 1 ? 's' : ''}`,
+        `Jusqu’à ${kb(images[0].kb)} pour une seule image (${esc(images[0].u)}).`,
+        'Convertir en WebP/AVIF à la taille d’affichage (Cloudinary : f_auto,q_auto,w_…) et ajouter loading="lazy" aux images hors écran.');
+    const nonComp = A.ressources.filter(r => r.z === 0);
+    if (nonComp.length) add('warn', 'Cache & compression', 'Des fichiers sont envoyés sans compression',
+        `${nonComp.length} fichier${nonComp.length > 1 ? 's' : ''} texte non compressé${nonComp.length > 1 ? 's' : ''}, par exemple ${esc(nonComp[0].u)}.`,
+        'Activer la compression Brotli/GZIP sur le serveur concerné.');
+    const scripts = A.ressources.filter(r => r.t === 'script' && r.kb >= 300);
+    if (scripts.length) add('warn', 'Code', 'Scripts volumineux',
+        scripts.slice(0, 3).map(r => `${esc(r.u)} (${kb(r.kb)})`).join(', ') + '.',
+        'Charger ces scripts à la demande ou les remplacer par des versions plus légères.');
+    if (A.poids > 1500) add(A.poids > 3000 ? 'bad' : 'warn', 'Cache & compression', 'Les pages téléchargent beaucoup de données',
+        `${kb(A.poids)} téléchargés par page au 75e centile, ${A.cache} % des fichiers venant du cache.`,
+        'Mettre en cache plus de fichiers (Service Worker) et alléger images et scripts — important avec des forfaits mobiles limités.');
+    if (A.erreurs.length) {
+        const e = A.erreurs[0];
+        add(e.n >= 10 || A.erreurs.length >= 5 ? 'bad' : 'warn', 'Fiabilité', `${fmt(A.errs.length)} erreur${A.errs.length > 1 ? 's' : ''} relevée${A.errs.length > 1 ? 's' : ''} sur les appareils`,
+            `La plus fréquente (${fmt(e.n)} fois) : « ${esc(e.m)} » sur ${[...e.pages].map(nomPage).map(esc).join(', ')}.`,
+            'Voir la liste des erreurs ci-dessous et corriger en priorité les plus fréquentes.');
+    }
+    const apiLente = A.requetes.filter(r => r.u.startsWith('/api/') && r.p95 > 3000);
+    if (apiLente.length) add('warn', 'Hébergement & réseau', 'Certaines opérations serveur sont lentes',
+        apiLente.slice(0, 3).map(r => `${esc(r.u)} : ${sec(r.p95)} (95e centile)`).join(' · ') + '.',
+        'Garder les fonctions serveur « chaudes » et réduire les lectures Firebase dans ces opérations.');
+    if (A.reqs.length && A.reqFail / A.reqs.length > 0.03) add('bad', 'Fiabilité', 'Des requêtes échouent',
+        `${fmt(A.reqFail)} requête${A.reqFail > 1 ? 's' : ''} en échec sur ${fmt(A.reqs.length)} relevées (${pct(A.reqFail, A.reqs.length)} %).`,
+        'Voir le tableau des requêtes : un code 0 indique une coupure réseau, 4xx un refus, 5xx une panne serveur.');
+    if (A.fbd + A.off > Math.max(3, A.vues * 0.1)) add('warn', 'Réseau', 'Connexion internet instable',
+        `${fmt(A.off)} passage${A.off > 1 ? 's' : ''} hors ligne et ${fmt(A.fbd)} coupure${A.fbd > 1 ? 's' : ''} Firebase pendant les visites.`,
+        'Le mode hors ligne prend le relais ; vérifier la couverture réseau du poste ou un routeur 4G de secours.');
+    if (A.versions.length > 1) {
+        const [dern] = A.versions;
+        const autres = A.versions.slice(1).reduce((s, v) => s + v[1], 0);
+        if (autres > 0) add('warn', 'Cache & compression', 'Des appareils utilisent une ancienne version',
+            `${fmt(autres)} page${autres > 1 ? 's' : ''} vue${autres > 1 ? 's' : ''} avec une version différente de « ${esc(dern[0])} ».`,
+            'Demander aux agents concernés de fermer complètement l’application puis de la rouvrir.');
+    }
+    if (A.vues && (A.lents / A.vues > 0.3 || A.faibles / A.vues > 0.3)) add('warn', 'Appareils', 'Beaucoup d’appareils modestes ou de réseaux lents',
+        `${pct(A.lents, A.vues)} % des visites en 2G/3G, ${pct(A.faibles, A.vues)} % sur des téléphones à 2 Go de mémoire ou moins.`,
+        'Priorité aux pages légères : moins d’images, moins de scripts, listes paginées.');
+    if (A.third > 6) add('warn', 'Code', 'Nombreux services externes',
+        `Jusqu’à ${A.third} fichiers chargés depuis d’autres sites sur une même page.`,
+        'Héberger localement les polices et limiter les bibliothèques externes.');
+    if (!R.length) add('good', 'Bilan', 'Aucun problème important détecté', `Sur ${fmt(A.vues)} pages visitées pendant la période, les indicateurs sont dans les objectifs.`, 'Continuer la surveillance.');
+    const ordre = { bad: 0, warn: 1, good: 2 };
+    return R.sort((a, b) => ordre[a.c] - ordre[b.c]);
+}
+
+// ── Rendu ───────────────────────────────────────────────────────────────
+function vital(l, k, v, s) {
+    const n = niveau(k, v);
+    const val = k === 'cls' ? (A_vues ? v.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) : '—') : v ? sec(v) : '—';
+    return `<div class="card vital ${n}"><div class="l">${l}</div><div class="v num">${val}</div><div class="s"><span class="pill ${n}">${LIB[n]}</span> ${s}</div></div>`;
+}
+let A_vues = 0;
+function barres(list, total) {
+    if (!list.length) return '<div class="empty">Aucune donnée</div>';
+    return `<div class="bars">${list.slice(0, 6).map(([t, n]) => `<div class="bar"><span class="t">${esc(t)}</span><span class="track"><span class="fill" style="width:${pct(n, total)}%"></span></span><span class="c num">${pct(n, total)} %</span></div>`).join('')}</div>`;
+}
+
+function rendre(A) {
+    A_vues = A.vues;
+    if (!A.vues && !A.errs.length && !A.reqs.length) {
+        return `<div class="card state">Aucune mesure pour cette période.<br>Les mesures arrivent au fil des visites des agents (après mise à jour de l'application sur leurs appareils).</div>`;
+    }
+    const recos = recommandations(A);
+    const statutCode = st => !st ? '<span class="pill bad">Réseau</span>' : st >= 500 ? `<span class="pill bad">${st}</span>` : st >= 400 ? `<span class="pill warn">${st}</span>` : '';
+    return `
+    <section class="sec">
+        <div class="sec-t">Santé du site</div>
+        <div class="sec-s">Valeurs atteintes par 75 % des visites (méthode Google Core Web Vitals), mesurées sur les appareils réels des agents.</div>
+        <div class="vitals">
+            ${vital('Affichage (LCP)', 'lcp', A.lcp, '< 2,5 s')}
+            ${vital('Réactivité (INP)', 'inp', A.inp, '< 200 ms')}
+            ${vital('Stabilité (CLS)', 'cls', A.cls, '< 0,1')}
+            ${vital('Serveur (TTFB)', 'ttfb', A.ttfb, '< 0,8 s')}
+        </div>
+        <div class="kpis">
+            <div class="card kpi"><div class="l">Pages vues</div><div class="v num">${fmt(A.vues)}</div><div class="s">${fmt(A.appareils)} appareil${A.appareils > 1 ? 's' : ''}</div></div>
+            <div class="card kpi ${A.errs.length ? 'bad' : ''}"><div class="l">Erreurs</div><div class="v num">${fmt(A.errs.length)}</div><div class="s">${fmt(A.erreurs.length)} différente${A.erreurs.length > 1 ? 's' : ''}</div></div>
+            <div class="card kpi ${A.reqFail ? 'bad' : ''}"><div class="l">Requêtes en échec</div><div class="v num">${fmt(A.reqFail)}</div><div class="s">sur ${fmt(A.reqs.length)} relevées</div></div>
+            <div class="card kpi"><div class="l">Firebase</div><div class="v num">${A.fb ? sec(A.fb) : '—'}</div><div class="s">1re lecture · ${fmt(A.fbd)} coupure${A.fbd > 1 ? 's' : ''}</div></div>
+            <div class="card kpi"><div class="l">Chargement complet</div><div class="v num">${A.load ? sec(A.load) : '—'}</div><div class="s">1er affichage ${A.fcp ? sec(A.fcp) : '—'}</div></div>
+            <div class="card kpi"><div class="l">Données / page</div><div class="v num">${A.poids ? kb(A.poids) : '—'}</div><div class="s">${A.cache} % depuis le cache</div></div>
+            <div class="card kpi"><div class="l">Tâches longues</div><div class="v num">${sec(A.ltms)}</div><div class="s">en moyenne par page</div></div>
+            <div class="card kpi"><div class="l">Hors ligne</div><div class="v num">${fmt(A.off)}</div><div class="s">passages pendant les visites</div></div>
+        </div>
+    </section>
+
+    <section class="sec">
+        <div class="sec-t">Pistes pour accélérer le site</div>
+        <div class="sec-s">Classées par priorité, d’après les mesures de la période.</div>
+        <div class="recos">${recos.map(r => `
+            <div class="reco ${r.c}"><div class="reco-h"><b>${esc(r.t)}</b><span class="lev">${esc(r.lev)}</span></div>
+            <p>${r.constat}</p><p class="fix">${esc(r.action)}</p></div>`).join('')}</div>
+    </section>
+
+    <section class="sec">
+        <div class="sec-t">Lenteur par page</div>
+        <div class="sec-s">Des plus lentes aux plus rapides (75e centile).</div>
+        <div class="card rows">${A.parPage.length ? A.parPage.map(p => `
+            <div class="row"><span class="n">${esc(nomPage(p.p))}</span><span class="r num"><span class="pill ${niveau('lcp', p.lcp)}">${p.lcp ? sec(p.lcp) : '—'}</span></span>
+            <span class="d">${fmt(p.n)} visite${p.n > 1 ? 's' : ''} · chargement complet ${p.load ? sec(p.load) : '—'} · réaction ${p.inp ? sec(p.inp) : '—'} · ${p.kb ? kb(p.kb) : '—'} · Firebase ${p.fb ? sec(p.fb) : '—'}${p.err ? ` · <b style="color:var(--bad)">${fmt(p.err)} erreur${p.err > 1 ? 's' : ''}</b>` : ''}</span></div>`).join('') : '<div class="empty">Aucune visite mesurée</div>'}</div>
+    </section>
+
+    <section class="sec">
+        <div class="sec-t">Erreurs</div>
+        <div class="sec-s">Regroupées par message. Touchez une erreur pour voir le détail technique.</div>
+        <div class="card rows">${A.erreurs.length ? A.erreurs.slice(0, 40).map(e => `
+            <details class="row"><summary><span class="n">${esc(e.m)}</span><span class="r num">${fmt(e.n)}×</span>
+            <span class="d">${esc(e.t)} · ${[...e.pages].map(nomPage).map(esc).join(', ')} · ${[...e.roles].map(r => esc(ROLES[r] || r)).join(', ') || '—'} · ${fmt(e.appareils.size)} appareil${e.appareils.size > 1 ? 's' : ''} · dernière ${quand(e.last)}</span></summary>
+            <pre>${esc((e.s ? e.s + (e.l ? ':' + e.l : '') + '\n' : '') + (e.st || 'Pas de pile d’appel.'))}</pre></details>`).join('') : '<div class="empty">Aucune erreur relevée</div>'}</div>
+    </section>
+
+    <section class="sec">
+        <div class="sec-t">Requêtes au serveur</div>
+        <div class="sec-s">Opérations de l’application (/api) et appels lents ou en échec vers d’autres services.</div>
+        <div class="card rows">${A.requetes.length ? A.requetes.slice(0, 30).map(r => `
+            <div class="row"><span class="n">${esc(r.u)}</span><span class="r num"><span class="pill ${r.p95 > 3000 ? 'bad' : r.p95 > 1000 ? 'warn' : 'good'}">${sec(r.p95)}</span></span>
+            <span class="d">${fmt(r.n)} appel${r.n > 1 ? 's' : ''} · médiane ${sec(r.p50)} · max ${sec(r.max)}${r.fail ? ` · <b style="color:var(--bad)">${fmt(r.fail)} échec${r.fail > 1 ? 's' : ''}</b>` : ''}</span></div>`).join('') : '<div class="empty">Aucune requête relevée</div>'}</div>
+        ${A.reqs.some(e => !e.st || e.st >= 400) ? `<div class="card rows" style="margin-top:10px"><div class="sub-t">Derniers échecs</div>${A.reqs.filter(e => !e.st || e.st >= 400).slice(0, 10).map(e => `
+            <div class="row"><span class="n">${esc(e.m)} ${esc(e.u)}</span><span class="r">${statutCode(e.st)}</span><span class="d">${esc(nomPage(e.p))} · ${esc(ROLES[e.r] || e.r || '')} · ${sec(e.ms)} · ${quand(e.c)}</span></div>`).join('')}</div>` : ''}
+    </section>
+
+    <section class="sec">
+        <div class="sec-t">Fichiers lourds ou lents</div>
+        <div class="sec-s">Images, scripts et polices de plus de 150 Ko, lents à arriver ou envoyés sans compression.</div>
+        <div class="card rows">${A.ressources.length ? A.ressources.slice(0, 20).map(r => `
+            <div class="row"><span class="n">${esc(r.u)}</span><span class="r num">${kb(r.kb)}</span>
+            <span class="d">${esc(r.t || 'fichier')} · ${sec(r.ms)} · vu ${fmt(r.n)} fois${r.z === 0 ? ' · <b style="color:var(--warn)">non compressé</b>' : ''}</span></div>`).join('') : '<div class="empty">Aucun fichier lourd relevé</div>'}</div>
+    </section>
+
+    <section class="sec">
+        <div class="sec-t">Appareils et réseau</div>
+        <div class="grid2">
+            <div class="card"><div class="sub-t">Type de connexion</div>${barres(A.reseaux, A.vues)}</div>
+            <div class="card"><div class="sub-t">Navigateurs</div>${barres(A.navs, A.vues)}</div>
+            <div class="card"><div class="sub-t">Version de l’application</div>${barres(A.versions, A.vues)}</div>
+            <div class="card"><div class="sub-t">Visites par rôle</div>${barres(A.roles, A.vues)}</div>
+        </div>
+    </section>`;
+}
+
+// ── Diagnostic immédiat de l'appareil ───────────────────────────────────
+async function diagnostic() {
+    const btn = document.getElementById('diag-btn'), out = document.getElementById('diag-out');
+    btn.disabled = true; out.innerHTML = '<span>Mesure en cours…</span><span></span>';
+    const lignes = [];
+    const ligne = (l, v, n) => lignes.push(`<span>${esc(l)}</span><span>${n ? `<span class="pill ${n}">${esc(v)}</span>` : esc(v)}</span>`);
+    try {
+        const api3 = [];
+        let serveur = 0, region = '';
+        for (let i = 0; i < 3; i++) { const t = performance.now(); const d = await api('ping=1'); api3.push(performance.now() - t); serveur = d.serveur_ms; region = d.region; }
+        const apiMs = centile(api3, 50);
+        ligne('Serveur de l’application (aller-retour)', sec(apiMs), apiMs < 600 ? 'good' : apiMs < 1500 ? 'warn' : 'bad');
+        ligne('Dont traitement serveur', sec(serveur));
+        if (region) ligne('Région du serveur', region);
+        const fb3 = [];
+        for (let i = 0; i < 3; i++) { const t = performance.now(); await get(ref(db, `db_users/${utilisateur.uid}/role`)); fb3.push(performance.now() - t); }
+        const fbMs = centile(fb3, 50);
+        ligne('Base Firebase (lecture)', sec(fbMs), niveau('fb', fbMs));
+    } catch (e) { ligne('Erreur', e.message, 'bad'); }
+    const c = navigator.connection || {};
+    if (c.effectiveType) ligne('Connexion', `${c.effectiveType.toUpperCase()}${c.downlink ? ' · ' + c.downlink + ' Mb/s' : ''}${c.rtt ? ' · latence ' + c.rtt + ' ms' : ''}`, ['slow-2g', '2g'].includes(c.effectiveType) ? 'bad' : c.effectiveType === '3g' ? 'warn' : 'good');
+    if (navigator.deviceMemory) ligne('Mémoire du téléphone', `${navigator.deviceMemory} Go`, navigator.deviceMemory <= 2 ? 'warn' : 'good');
+    try {
+        const k = (await caches.keys()).map(n => /^ps-diandioly-static-(.+)$/.exec(n)).find(Boolean);
+        ligne('Version en cache', k ? k[1] : 'Aucune (pas de mode hors ligne)', k ? '' : 'warn');
+    } catch (e) { /* ignoré */ }
+    const nav = performance.getEntriesByType('navigation')[0];
+    if (nav) ligne('Chargement de cette page', sec(nav.loadEventEnd || nav.domContentLoadedEventEnd));
+    out.innerHTML = lignes.join('');
+    btn.disabled = false;
+}
+
+// ── Démarrage ───────────────────────────────────────────────────────────
+document.getElementById('psi-link').href = 'https://pagespeed.web.dev/analysis?url=' + encodeURIComponent(location.origin + '/');
+document.getElementById('periods').addEventListener('click', e => {
+    const b = e.target.closest('[data-j]'); if (!b) return;
+    document.querySelectorAll('#periods [data-j]').forEach(x => x.classList.toggle('on', x === b));
+    jours = Number(b.dataset.j); charger();
+});
+document.getElementById('refresh').addEventListener('click', charger);
+document.getElementById('diag-btn').addEventListener('click', diagnostic);
+
+onAuthStateChanged(auth, async user => {
+    if (!user) { location.href = '../index.html'; return; }
+    const role = await roleServeur(user).catch(() => '');
+    if (role !== 'admin') { location.href = '../index.html'; return; }
+    utilisateur = user;
+    charger();
+});
+</script>
+</body>
+</html>

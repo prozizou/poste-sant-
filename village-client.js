@@ -17,7 +17,10 @@ function userConnecte() {
 
 export async function villagePourUtilisateur(user) {
   if (!user || auth.currentUser?.uid !== user.uid) return null;
+  const t0 = performance.now();
   const snap = await get(ref(db, `db_users/${user.uid}`));
+  // Supervision : latence de la 1re lecture Firebase sur cet appareil.
+  window.__psMon?.metric('fb', performance.now() - t0);
   const fiche = snap.val();
   if (fiche?.active === false) return null;
   if (fiche?.role === 'superadmin') {
@@ -113,6 +116,26 @@ function afficherVillage() {
   if (document.body) render(); else document.addEventListener('DOMContentLoaded', render, { once:true });
 }
 
+// ── Supervision des performances (perf-monitor.js) ─────────────────────
+// Jeton pour l'envoi des mesures, temps de connexion temps réel à Firebase
+// et nombre de coupures pendant la visite de la page.
+let jetonTimer = null;
+let connexionSuivie = false;
+function surveillerPerformances(u) {
+  if (typeof window === 'undefined' || !window.__psMon) return;
+  const donner = () => u.getIdToken().then(t => { if (auth.currentUser?.uid === u.uid) window.__psMon.token(t); }).catch(() => {});
+  donner();
+  if (jetonTimer) clearInterval(jetonTimer);
+  jetonTimer = setInterval(donner, 40 * 60 * 1000);
+  if (connexionSuivie) return;
+  connexionSuivie = true;
+  let dejaConnecte = false;
+  onValue(ref(db, '.info/connected'), s => {
+    if (s.val() === true) { if (!dejaConnecte) window.__psMon.metric('fbc', performance.now()); dejaConnecte = true; }
+    else if (dejaConnecte) window.__psMon.increment('fbd');
+  }, () => {});
+}
+
 let arreterSurveillance = null;
 let arreterVillage = null;
 let arreterMeta = null;
@@ -121,6 +144,7 @@ onAuthStateChanged(auth, u => {
   if (arreterVillage) { arreterVillage(); arreterVillage = null; }
   if (arreterMeta) { arreterMeta(); arreterMeta = null; }
   if (u) {
+    surveillerPerformances(u);
     arreterSurveillance = onValue(ref(db, `db_users/${u.uid}`), snapshot => {
       const data = snapshot.val();
       if (data?.active === false) {
@@ -153,6 +177,7 @@ onAuthStateChanged(auth, u => {
     }, () => {});
   }
 
+  if (!u) { if (jetonTimer) { clearInterval(jetonTimer); jetonTimer = null; } window.__psMon?.token(''); }
   if (!u || (contexte && contexte.uid !== u.uid)) {
     contexte = null;
     sessionStorage.removeItem('villageId');
