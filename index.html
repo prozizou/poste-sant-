@@ -23,14 +23,14 @@
             --primary:   #1a3a5c;
             --primary-light: #274e74;
             --primary-bg: #eaf0f6;
-            --accent:    #0ea472;
+            --accent:    #0a7f57;   /* contraste ≥ 4,5:1 (accessibilité) */
             --accent-bg: #e6f7f1;
             --danger:    #c0392b;
             --danger-bg: #fdf1f0;
             --bg:        #f0f4f8;
             --card-bg:   #ffffff;
             --text:      #1e2a38;
-            --muted:     #6b7a8d;
+            --muted:     #5f6b7a;   /* contraste ≥ 4,5:1 (accessibilité) */
             --border:    #d8e0e8;
             --shadow:    0 12px 40px rgba(26,58,92,0.10);
         }
@@ -997,7 +997,15 @@ import { auth, db } from './firebase-config.js'; // db est maintenant la Realtim
             window.location.reload();
         });
 
+        // Recharger seulement quand une NOUVELLE version remplace l'ancienne.
+        // À la première visite, le Service Worker prend le contrôle d'une page
+        // déjà à jour : recharger ne servait à rien et coûtait ~1 à 2 s
+        // (PageSpeed le comptait comme une redirection).
+        const dejaControle = !!navigator.serviceWorker.controller;
+        let rechargeEnCours = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!dejaControle || rechargeEnCours) return;
+            rechargeEnCours = true;
             window.location.reload();
         });
     }
