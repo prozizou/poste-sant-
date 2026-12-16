@@ -63,6 +63,10 @@ svg{display:block;}
 .sec-head .chev{color:var(--muted);transition:transform .25s;flex-shrink:0;}
 .sec-head .chev .icon{width:18px;height:18px;}
 .sec.open .sec-head .chev{transform:rotate(180deg);}
+.sup-link{display:block;text-decoration:none;color:inherit;}
+.sup-link .sup-txt{flex:1;min-width:0;}
+.sup-link .sup-txt h2{font-size:.98rem;font-weight:800;}
+.sup-link .sup-txt small{display:block;font-size:.74rem;color:var(--muted);font-weight:500;margin-top:1px;}
 .sec-wrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows .28s ease;}
 .sec.open .sec-wrap{grid-template-rows:1fr;}
 .sec-body{overflow:hidden;}
@@ -210,6 +214,15 @@ select.fc{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xml
         <h2 id="abo-banner-t">Abonnements du mois</h2>
         <p id="abo-banner-p"></p>
     </div>
+
+    <!-- Supervision des performances et erreurs (tous les villages) -->
+    <a class="sec sup-link" href="supervision.html">
+        <span class="sec-head">
+            <span class="s-ico"><svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+            <span class="sup-txt"><h2>Supervision du site</h2><small>Lenteurs, erreurs, pistes d'amélioration · export JSON</small></span>
+            <span class="chev"><svg class="icon" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
+        </span>
+    </a>
 
     <!-- Demandes d'accès -->
     <section class="sec" id="sec-req">

@@ -32,6 +32,7 @@
         .periods button{border:1.5px solid var(--border);background:var(--card);color:var(--text);border-radius:20px;padding:6px 14px;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;}
         .periods button.on{background:var(--primary);border-color:var(--primary);color:#fff;}
         .periods .meta{margin-left:auto;font-size:.72rem;color:var(--muted);}
+        .vsel{width:100%;margin-bottom:10px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;font:inherit;font-size:.88rem;font-weight:700;color:var(--primary);background:var(--card);}
 
         .sec{margin-bottom:22px;}
         .sec-t{font-size:.76rem;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px;}
@@ -109,12 +110,12 @@
 </head>
 <body>
 <nav class="topbar">
-    <a class="back" href="menu_admin.html" aria-label="Retour au tableau de bord">
+    <a class="back" href="menu_superadmin.html" aria-label="Retour à la super administration">
         <svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
     </a>
     <div>
         <h1>Supervision du site</h1>
-        <p>Lenteurs, erreurs et pistes d'amélioration</p>
+        <p>Super administration · tous les villages</p>
     </div>
     <button type="button" class="refresh" id="refresh">
         <svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
@@ -123,6 +124,7 @@
 </nav>
 
 <main class="main">
+    <select class="vsel" id="vsel" aria-label="Village"><option value="">Tous les villages</option></select>
     <div class="periods" id="periods">
         <button type="button" data-j="1">24 h</button>
         <button type="button" data-j="7" class="on">7 jours</button>
@@ -134,7 +136,7 @@
 
     <section class="sec">
         <div class="sec-t">Données</div>
-        <div class="sec-s">Exporter les mesures de la période affichée, ou effacer toutes les mesures du village (14 derniers jours). La supervision repart alors de zéro ; les données du poste (caisse, stock…) ne sont pas touchées.</div>
+        <div class="sec-s">Exporter les mesures affichées (village et période choisis), ou effacer toutes les mesures du village choisi — ou de tous les villages — sur les 14 derniers jours. La supervision repart alors de zéro ; les données du poste (caisse, stock…) ne sont pas touchées.</div>
         <div class="actions">
             <button type="button" class="act" id="export-btn" disabled>
                 <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
@@ -205,6 +207,9 @@ const LIB = { good: 'Bon', warn: 'À améliorer', bad: 'Lent', na: 'Pas de mesur
 
 // ── Données ─────────────────────────────────────────────────────────────
 let jours = 7;
+let village = '';            // '' = tous les villages
+let NOMS_VILLAGES = {};
+const nomVillage = id => NOMS_VILLAGES[id] || id || '';
 let utilisateur = null;
 let dernier = null;          // dernières mesures chargées (export JSON)
 async function api(query, method = 'GET') {
@@ -220,7 +225,8 @@ async function charger() {
     box.innerHTML = '<div class="state">Chargement des mesures…</div>';
     dernier = null; document.getElementById('export-btn').disabled = true;
     try {
-        const d = await api('jours=' + jours);
+        const d = await api('jours=' + jours + '&village=' + encodeURIComponent(village));
+        majVillages(d.villages || []);
         dernier = d; document.getElementById('export-btn').disabled = !d.events.length;
         document.getElementById('meta').textContent = `${fmt(d.events.length)} mesures · mis à jour ${quand(d.genere)}`;
         box.innerHTML = rendre(analyser(d.events), d);
@@ -265,11 +271,25 @@ function analyser(ev) {
     const eg = {};
     errs.forEach(e => {
         const key = e.t + '|' + e.m;
-        const g = eg[key] ||= { t: e.t, m: e.m, n: 0, pages: new Set(), roles: new Set(), appareils: new Set(), last: 0, st: '', s: '', l: 0 };
-        g.n++; g.pages.add(e.p); if (e.r) g.roles.add(e.r); if (e.d) g.appareils.add(e.d);
+        const g = eg[key] ||= { t: e.t, m: e.m, n: 0, pages: new Set(), roles: new Set(), villages: new Set(), appareils: new Set(), last: 0, st: '', s: '', l: 0 };
+        g.n++; g.pages.add(e.p); if (e.r) g.roles.add(e.r); if (e.d) g.appareils.add(e.d); if (e.v) g.villages.add(e.v);
         if ((e.c || 0) > g.last) { g.last = e.c; g.st = e.st || g.st; g.s = e.s || g.s; g.l = e.l || g.l; }
     });
     A.erreurs = Object.values(eg).sort((a, b) => b.n - a.n);
+
+    // Par village (vue « Tous les villages »)
+    const pv = {};
+    ev.forEach(e => {
+        if (!e.v) return;
+        const g = pv[e.v] ||= { v: e.v, pages: [], err: 0, fail: 0, appareils: new Set() };
+        if (e.k === 'page') g.pages.push(e);
+        if (e.k === 'err') g.err++;
+        if (e.k === 'req' && (!e.st || e.st >= 400)) g.fail++;
+        if (e.d) g.appareils.add(e.d);
+    });
+    A.parVillage = Object.values(pv).map(g => ({ v: g.v, n: g.pages.length, lcp: p75(col(g.pages, 'lcp')), fb: p75(col(g.pages, 'fb')),
+        ttfb: p75(col(g.pages, 'ttfb')), err: g.err, fail: g.fail, appareils: g.appareils.size, off: g.pages.reduce((s, e) => s + (e.off || 0) + (e.fbd || 0), 0) }))
+        .sort((a, b) => b.lcp - a.lcp);
 
     // Requêtes par adresse (échantillons individuels + résumés de page)
     const rg = {};
@@ -415,6 +435,14 @@ function rendre(A) {
             <p>${r.constat}</p><p class="fix">${esc(r.action)}</p></div>`).join('')}</div>
     </section>
 
+    ${!village && A.parVillage.length ? `<section class="sec">
+        <div class="sec-t">Par village</div>
+        <div class="sec-s">Du village le plus lent au plus rapide (affichage, 75e centile). Choisissez un village en haut pour le détail.</div>
+        <div class="card rows">${A.parVillage.map(g => `
+            <div class="row"><span class="n">${esc(nomVillage(g.v))}</span><span class="r num"><span class="pill ${niveau('lcp', g.lcp)}">${g.lcp ? sec(g.lcp) : '—'}</span></span>
+            <span class="d">${fmt(g.n)} visite${g.n > 1 ? 's' : ''} · ${fmt(g.appareils)} appareil${g.appareils > 1 ? 's' : ''} · serveur ${g.ttfb ? sec(g.ttfb) : '—'} · Firebase ${g.fb ? sec(g.fb) : '—'} · ${fmt(g.off)} coupure${g.off > 1 ? 's' : ''}${g.err ? ` · <b style="color:var(--bad)">${fmt(g.err)} erreur${g.err > 1 ? 's' : ''}</b>` : ''}${g.fail ? ` · <b style="color:var(--bad)">${fmt(g.fail)} échec${g.fail > 1 ? 's' : ''}</b>` : ''}</span></div>`).join('')}</div>
+    </section>` : ''}
+
     <section class="sec">
         <div class="sec-t">Lenteur par page</div>
         <div class="sec-s">Des plus lentes aux plus rapides (75e centile).</div>
@@ -428,7 +456,7 @@ function rendre(A) {
         <div class="sec-s">Regroupées par message. Touchez une erreur pour voir le détail technique.</div>
         <div class="card rows">${A.erreurs.length ? A.erreurs.slice(0, 40).map(e => `
             <details class="row"><summary><span class="n">${esc(e.m)}</span><span class="r num">${fmt(e.n)}×</span>
-            <span class="d">${esc(e.t)} · ${[...e.pages].map(nomPage).map(esc).join(', ')} · ${[...e.roles].map(r => esc(ROLES[r] || r)).join(', ') || '—'} · ${fmt(e.appareils.size)} appareil${e.appareils.size > 1 ? 's' : ''} · dernière ${quand(e.last)}</span></summary>
+            <span class="d">${esc(e.t)} · ${e.villages.size && !village ? [...e.villages].map(nomVillage).map(esc).join(', ') + ' · ' : ''}${[...e.pages].map(nomPage).map(esc).join(', ')} · ${[...e.roles].map(r => esc(ROLES[r] || r)).join(', ') || '—'} · ${fmt(e.appareils.size)} appareil${e.appareils.size > 1 ? 's' : ''} · dernière ${quand(e.last)}</span></summary>
             <pre>${esc((e.s ? e.s + (e.l ? ':' + e.l : '') + '\n' : '') + (e.st || 'Pas de pile d’appel.'))}</pre></details>`).join('') : '<div class="empty">Aucune erreur relevée</div>'}</div>
     </section>
 
@@ -439,7 +467,7 @@ function rendre(A) {
             <div class="row"><span class="n">${esc(r.u)}</span><span class="r num"><span class="pill ${r.p95 > 3000 ? 'bad' : r.p95 > 1000 ? 'warn' : 'good'}">${sec(r.p95)}</span></span>
             <span class="d">${fmt(r.n)} appel${r.n > 1 ? 's' : ''} · médiane ${sec(r.p50)} · max ${sec(r.max)}${r.fail ? ` · <b style="color:var(--bad)">${fmt(r.fail)} échec${r.fail > 1 ? 's' : ''}</b>` : ''}</span></div>`).join('') : '<div class="empty">Aucune requête relevée</div>'}</div>
         ${A.reqs.some(e => !e.st || e.st >= 400) ? `<div class="card rows" style="margin-top:10px"><div class="sub-t">Derniers échecs</div>${A.reqs.filter(e => !e.st || e.st >= 400).slice(0, 10).map(e => `
-            <div class="row"><span class="n">${esc(e.m)} ${esc(e.u)}</span><span class="r">${statutCode(e.st)}</span><span class="d">${esc(nomPage(e.p))} · ${esc(ROLES[e.r] || e.r || '')} · ${sec(e.ms)} · ${quand(e.c)}</span></div>`).join('')}</div>` : ''}
+            <div class="row"><span class="n">${esc(e.m)} ${esc(e.u)}</span><span class="r">${statutCode(e.st)}</span><span class="d">${e.v && !village ? esc(nomVillage(e.v)) + ' · ' : ''}${esc(nomPage(e.p))} · ${esc(ROLES[e.r] || e.r || '')} · ${sec(e.ms)} · ${quand(e.c)}</span></div>`).join('')}</div>` : ''}
     </section>
 
     <section class="sec">
@@ -501,22 +529,24 @@ function exporter() {
         pages_vues: A.vues, appareils: A.appareils, erreurs: A.errs.length, requetes_en_echec: A.reqFail,
         p75_ms: { lcp: A.lcp, fcp: A.fcp, inp: A.inp, ttfb: A.ttfb, chargement: A.load, firebase: A.fb }, cls_p75: A.cls,
         par_page: A.parPage.map(p => ({ page: nomPage(p.p), chemin: p.p, visites: p.n, lcp_ms: p.lcp, chargement_ms: p.load, inp_ms: p.inp, ko: p.kb, firebase_ms: p.fb, erreurs: p.err })),
-        erreurs_groupees: A.erreurs.map(e => ({ type: e.t, message: e.m, occurrences: e.n, pages: [...e.pages], roles: [...e.roles], appareils: e.appareils.size, derniere: new Date(e.last).toISOString() })),
+        par_village: A.parVillage.map(g => ({ village: nomVillage(g.v), id: g.v, visites: g.n, appareils: g.appareils, lcp_ms: g.lcp, ttfb_ms: g.ttfb, firebase_ms: g.fb, coupures: g.off, erreurs: g.err, requetes_en_echec: g.fail })),
+        erreurs_groupees: A.erreurs.map(e => ({ type: e.t, message: e.m, occurrences: e.n, villages: [...e.villages].map(nomVillage), pages: [...e.pages], roles: [...e.roles], appareils: e.appareils.size, derniere: new Date(e.last).toISOString() })),
         recommandations: recommandations(A).map(r => ({ priorite: { bad: 'haute', warn: 'moyenne', good: 'aucune' }[r.c], levier: r.lev, titre: r.t, constat: r.constat.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), action: r.action })),
     };
-    const contenu = { exporte_le: new Date().toISOString(), village: sessionStorage.getItem('villageNom') || '', periode_jours: dernier.jours, resume, mesures: dernier.events };
+    const contenu = { exporte_le: new Date().toISOString(), village: dernier.village ? nomVillage(dernier.village) : 'Tous les villages', periode_jours: dernier.jours, resume, mesures: dernier.events };
     const blob = new Blob([JSON.stringify(contenu, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `supervision-${(sessionStorage.getItem('villageId') || 'village')}-${new Date().toISOString().slice(0, 10)}-${dernier.jours}j.json`;
+    a.download = `supervision-${dernier.village || 'tous-villages'}-${new Date().toISOString().slice(0, 10)}-${dernier.jours}j.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function toutSupprimer() {
-    if (!confirm('Supprimer TOUTES les mesures de supervision du village (14 derniers jours) ?\n\nCette action est définitive. Pensez à exporter en JSON avant si besoin. Les données du poste (caisse, stock…) ne sont pas touchées.')) return;
+    const cible = village ? `du village « ${nomVillage(village)} »` : 'de TOUS les villages';
+    if (!confirm(`Supprimer TOUTES les mesures de supervision ${cible} (14 derniers jours) ?\n\nCette action est définitive. Pensez à exporter en JSON avant si besoin. Les données des postes (caisse, stock…) ne sont pas touchées.`)) return;
     const btn = document.getElementById('delete-btn');
     btn.disabled = true;
-    try { await api('tout=1', 'DELETE'); await charger(); alert('Toutes les mesures ont été supprimées.'); }
+    try { await api('village=' + encodeURIComponent(village), 'DELETE'); await charger(); alert('Toutes les mesures ont été supprimées.'); }
     catch (e) { alert('Suppression impossible : ' + e.message); }
     finally { btn.disabled = false; }
 }
@@ -529,6 +559,14 @@ document.getElementById('periods').addEventListener('click', e => {
     jours = Number(b.dataset.j); charger();
 });
 document.getElementById('refresh').addEventListener('click', charger);
+document.getElementById('vsel').addEventListener('change', e => { village = e.target.value; charger(); });
+function majVillages(liste) {
+    NOMS_VILLAGES = Object.fromEntries(liste.map(v => [v.id, v.nom]));
+    const sel = document.getElementById('vsel');
+    sel.innerHTML = '<option value="">Tous les villages</option>' + liste.map(v => `<option value="${esc(v.id)}">${esc(v.nom)}</option>`).join('');
+    sel.value = village;
+    document.getElementById('delete-btn').lastChild.textContent = village ? ' Supprimer ce village' : ' Tout supprimer';
+}
 document.getElementById('diag-btn').addEventListener('click', diagnostic);
 document.getElementById('export-btn').addEventListener('click', exporter);
 document.getElementById('delete-btn').addEventListener('click', toutSupprimer);
@@ -536,7 +574,7 @@ document.getElementById('delete-btn').addEventListener('click', toutSupprimer);
 onAuthStateChanged(auth, async user => {
     if (!user) { location.href = '../index.html'; return; }
     const role = await roleServeur(user).catch(() => '');
-    if (role !== 'admin') { location.href = '../index.html'; return; }
+    if (role !== 'superadmin') { location.href = '../index.html'; return; }
     utilisateur = user;
     charger();
 });
