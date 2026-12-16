@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { nettoyer, enregistrer, purger, lire, jour } = require('../api/monitoring.js').__test;
+const { nettoyer, enregistrer, purger, lire, jour, supprimerTout } = require('../api/monitoring.js').__test;
 const root = path.join(__dirname, '..');
 
 // Base RTDB minimale : update multi-chemins et requêtes orderByKey.
@@ -83,6 +83,13 @@ test('Supervision : purge au-delà de 14 jours et lecture de la période demand�
   assert.deepEqual(sept.map(e => e.c), [4, 3]);
   assert.deepEqual((await lire(db, 'diandioly', 1, now)).map(e => e.c), [4]);
   assert.equal(jour(now), '2026-12-16');
+});
+
+test('Supervision : « Tout supprimer » n’efface que les mesures du village', async () => {
+  const db = fakeDb({ monitoring: { diandioly: { '2026-12-16': { a: { k: 'page' } } }, autre: { '2026-12-16': { b: { k: 'page' } } } }, villages: { diandioly: { db_pharmacie_stock: { x: 1 } } } });
+  await supprimerTout(db, 'diandioly');
+  assert.deepEqual(Object.keys(db.state.monitoring), ['autre']);
+  assert.deepEqual(db.state.villages.diandioly.db_pharmacie_stock, { x: 1 });
 });
 
 test('Supervision : le script de mesure est chargé sur chaque page et mis en cache', () => {

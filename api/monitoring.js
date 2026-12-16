@@ -97,6 +97,10 @@ async function purger(db, villageId, now = Date.now()) {
   return anciens.length;
 }
 
+async function supprimerTout(db, villageId) {
+  await db.ref('monitoring').update({ [villageId]: null });
+}
+
 async function lire(db, villageId, jours, now = Date.now()) {
   const depuis = jour(now - (jours - 1) * 86400000);
   const snap = await db.ref(`monitoring/${villageId}`).orderByKey().startAt(depuis).once('value');
@@ -109,12 +113,19 @@ async function lire(db, villageId, jours, now = Date.now()) {
 module.exports = async (req, res) => {
   privateResponse(res);
   try {
-    if (req.method !== 'POST' && req.method !== 'GET') throw fail(405, 'Méthode non autorisée.');
+    if (!['POST', 'GET', 'DELETE'].includes(req.method)) throw fail(405, 'Méthode non autorisée.');
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization || '');
     if (!token) throw fail(401, 'Authentification requise.');
     const { auth, db } = firebase();
     let user;
     try { user = await auth.verifyIdToken(token[1]); } catch { throw fail(401, 'Session invalide.'); }
+
+    // Suppression de toutes les mesures du village (administrateur seulement).
+    if (req.method === 'DELETE') {
+      const { villageId } = await identifierVillage(db, user, ['admin']);
+      await supprimerTout(db, villageId);
+      return res.status(200).json({ ok: true });
+    }
 
     if (req.method === 'GET') {
       const t0 = Date.now();
@@ -139,4 +150,4 @@ module.exports = async (req, res) => {
     return res.status(e.status || 500).json({ error: e.status ? e.message : 'Service temporairement indisponible.' });
   }
 };
-module.exports.__test = { nettoyer, enregistrer, purger, lire, jour };
+module.exports.__test = { nettoyer, enregistrer, purger, lire, jour, supprimerTout };
