@@ -123,7 +123,7 @@ let jetonTimer = null;
 let connexionSuivie = false;
 function surveillerPerformances(u) {
   if (typeof window === 'undefined' || !window.__psMon) return;
-  const donner = () => u.getIdToken().then(t => { if (auth.currentUser?.uid === u.uid) window.__psMon.token(t); }).catch(() => {});
+  const donner = () => u.getIdToken().then(t => { if (auth.currentUser?.uid === u.uid) window.__psMon.token(t, u.uid); }).catch(() => {});
   donner();
   if (jetonTimer) clearInterval(jetonTimer);
   jetonTimer = setInterval(donner, 40 * 60 * 1000);
@@ -134,6 +134,18 @@ function surveillerPerformances(u) {
     if (s.val() === true) { if (!dejaConnecte) window.__psMon.metric('fbc', performance.now()); dejaConnecte = true; }
     else if (dejaConnecte) window.__psMon.increment('fbd');
   }, () => {});
+}
+
+// Déconnexion de secours : chaque page définit window.deconnexion à la fin de
+// son module, après le chargement Firebase (plusieurs secondes en 3G). Un appui
+// sur « Déconnexion » avant ce moment levait « deconnexion is not defined ».
+if (typeof window !== 'undefined' && typeof window.deconnexion !== 'function') {
+  window.deconnexion = () => {
+    if (!confirm('Êtes-vous sûr(e) de vouloir vous déconnecter ?')) return;
+    sessionStorage.clear();
+    localStorage.removeItem('savedRole'); localStorage.removeItem('savedEmail');
+    signOut(auth).finally(() => { location.href = '/index.html'; });
+  };
 }
 
 let arreterSurveillance = null;

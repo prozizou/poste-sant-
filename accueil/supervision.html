@@ -196,11 +196,16 @@ const NOMS_PAGES = {
     '/offline.html': 'Hors ligne',
 };
 const nomPage = p => NOMS_PAGES[p] || p || '—';
-const ROLES = { admin: 'Admin', caissier: 'Caissier', tresorier: 'Trésorier', icp: 'ICP' };
+const ROLES = { admin: 'Admin', caissier: 'Caissier', tresorier: 'Trésorier', icp: 'ICP', superadmin: 'Super admin' };
+// Télémétrie Google (Analytics) : bruit, ignorée (anciennes mesures comprises).
+const BRUIT = /google-analytics\.com|googletagmanager\.com|\/gen_204/;
+// Mot de passe erroné à la connexion : refus normal, pas une panne.
+const refusConnexion = e => /identitytoolkit\.googleapis\.com\/v1\/accounts:signIn/.test(e.u || '') && e.st >= 400 && e.st < 500;
+const estEchec = e => (!e.st || e.st >= 400) && !refusConnexion(e);
 
 // Seuils Google (Core Web Vitals, 75e centile).
 const SEUILS = {
-    lcp: [2500, 4000], fcp: [1800, 3000], inp: [200, 500], cls: [0.1, 0.25], ttfb: [800, 1800], fb: [500, 1500],
+    lcp: [2500, 4000], fcp: [1800, 3000], inp: [200, 500], cls: [0.1, 0.25], ttfb: [800, 1800], fb: [500, 1500], fbc: [1500, 3000],
 };
 const niveau = (k, v) => !v && k !== 'cls' ? 'na' : v <= SEUILS[k][0] ? 'good' : v <= SEUILS[k][1] ? 'warn' : 'bad';
 const LIB = { good: 'Bon', warn: 'À améliorer', bad: 'Lent', na: 'Pas de mesure' };
@@ -235,7 +240,15 @@ async function charger() {
     }
 }
 
-function analyser(ev) {
+function analyser(brut) {
+    // Doublons (renvois des anciennes versions) et télémétrie écartés.
+    const vus = new Set();
+    const ev = brut.filter(e => {
+        if (e.k === 'req' && BRUIT.test(e.u || '')) return false;
+        const cle = [e.v, e.d, e.k, e.p, e.c, e.u, e.m, e.ms, e.lcp, e.t].join('|');
+        if (vus.has(cle)) return false;
+        vus.add(cle); return true;
+    });
     const pages = ev.filter(e => e.k === 'page');
     const errs = ev.filter(e => e.k === 'err');
     const reqs = ev.filter(e => e.k === 'req');
@@ -248,7 +261,8 @@ function analyser(ev) {
         appareils: new Set(ev.map(e => e.d).filter(Boolean)).size,
         lcp: p75(col(pages, 'lcp')), fcp: p75(col(pages, 'fcp')), inp: p75(col(pages, 'inp')),
         cls: centile(pages.map(e => (Number(e.cls) || 0) + 1e-9), 75), ttfb: p75(col(pages, 'ttfb')),
-        load: p75(col(pages, 'load')), fb: p75(col(pages, 'fb')), fbc: p75(col(pages, 'fbc')),
+        // 1re lecture : souvent servie par le cache local (≤ 5 ms), seules les vraies lectures comptent.
+        load: p75(col(pages, 'load')), fb: p75(col(pages, 'fb').filter(x => x > 5)), fbc: p75(col(pages, 'fbc')),
         fbd: pages.reduce((s, e) => s + (e.fbd || 0), 0), off: pages.reduce((s, e) => s + (e.off || 0), 0),
         poids: p75(col(pages, 'kb')), lt: pages.reduce((s, e) => s + (e.lt || 0), 0),
         ltms: pages.length ? pages.reduce((s, e) => s + (e.ltms || 0), 0) / pages.length : 0,
@@ -264,7 +278,7 @@ function analyser(ev) {
     errs.forEach(e => { errParPage[e.p] = (errParPage[e.p] || 0) + 1; });
     A.parPage = Object.entries(pp).map(([p, l]) => ({
         p, n: l.length, lcp: p75(col(l, 'lcp')), load: p75(col(l, 'load')), inp: p75(col(l, 'inp')),
-        kb: p75(col(l, 'kb')), fb: p75(col(l, 'fb')), err: errParPage[p] || 0,
+        kb: p75(col(l, 'kb')), fb: p75(col(l, 'fbc')), err: errParPage[p] || 0,
     })).sort((a, b) => b.lcp - a.lcp);
 
     // Erreurs groupées
@@ -284,23 +298,30 @@ function analyser(ev) {
         const g = pv[e.v] ||= { v: e.v, pages: [], err: 0, fail: 0, appareils: new Set() };
         if (e.k === 'page') g.pages.push(e);
         if (e.k === 'err') g.err++;
-        if (e.k === 'req' && (!e.st || e.st >= 400)) g.fail++;
+        if (e.k === 'req' && estEchec(e)) g.fail++;
         if (e.d) g.appareils.add(e.d);
     });
-    A.parVillage = Object.values(pv).map(g => ({ v: g.v, n: g.pages.length, lcp: p75(col(g.pages, 'lcp')), fb: p75(col(g.pages, 'fb')),
+    A.parVillage = Object.values(pv).map(g => ({ v: g.v, n: g.pages.length, lcp: p75(col(g.pages, 'lcp')), fb: p75(col(g.pages, 'fbc')),
         ttfb: p75(col(g.pages, 'ttfb')), err: g.err, fail: g.fail, appareils: g.appareils.size, off: g.pages.reduce((s, e) => s + (e.off || 0) + (e.fbd || 0), 0) }))
         .sort((a, b) => b.lcp - a.lcp);
 
     // Requêtes par adresse (échantillons individuels + résumés de page)
     const rg = {};
-    reqs.forEach(e => { const g = rg[e.u] ||= { u: e.u, ms: [], fail: 0 }; g.ms.push(e.ms); if (!e.st || e.st >= 400) g.fail++; });
+    reqs.forEach(e => { const g = rg[e.u] ||= { u: e.u, ms: [], fail: 0 }; g.ms.push(e.ms); if (estEchec(e)) g.fail++; });
     A.requetes = Object.values(rg).map(g => ({ u: g.u, n: g.ms.length, p50: centile(g.ms, 50), p95: centile(g.ms, 95), max: Math.max(...g.ms), fail: g.fail }))
         .sort((a, b) => b.p95 - a.p95);
-    A.reqFail = reqs.filter(e => !e.st || e.st >= 400).length;
+    A.reqFail = reqs.filter(estEchec).length;
+    A.refus = reqs.filter(refusConnexion).length;
+    // Version : dernière version vue, et appareils dont la dernière visite est sur une autre.
+    const parAppareil = {};
+    pages.forEach(e => { if (e.d && e.ver && (!parAppareil[e.d] || e.c > parAppareil[e.d].c)) parAppareil[e.d] = e; });
+    const recente = pages.filter(e => e.ver).sort((a, b) => b.c - a.c)[0];
+    A.derniereVersion = recente ? recente.ver : '';
+    A.appareilsAnciens = Object.values(parAppareil).filter(e => e.ver !== A.derniereVersion).length;
 
     // Ressources lourdes / lentes
     const xg = {};
-    res.forEach(e => { const g = xg[e.u] ||= { u: e.u, t: e.t, kb: 0, ms: [], z: 1, n: 0 }; g.n++; g.kb = Math.max(g.kb, e.kb); g.ms.push(e.ms); if (e.z === 0) g.z = 0; });
+    res.forEach(e => { const g = xg[e.u] ||= { u: e.u, t: e.t, kb: 0, ms: [], z: 1, n: 0 }; g.n++; g.kb = Math.max(g.kb, e.kb); g.ms.push(e.ms); if (e.z === 0 && !e.ca && !/\.woff2?|fonts\.gstatic/.test(e.u)) g.z = 0; });
     A.ressources = Object.values(xg).map(g => ({ ...g, ms: centile(g.ms, 75) })).sort((a, b) => b.kb - a.kb);
 
     // Appareils et réseau
@@ -325,9 +346,9 @@ function recommandations(A) {
     if (A.ttfb > SEUILS.ttfb[0]) add(A.ttfb > SEUILS.ttfb[1] ? 'bad' : 'warn', 'Hébergement & réseau', 'Le serveur répond lentement (TTFB)',
         `Premier octet reçu après ${sec(A.ttfb)} au 75e centile (objectif : moins de 0,8 s).`,
         'Vérifier la région d’hébergement Vercel (la plus proche du Sénégal : Paris, cdg1) et que les pages sont servies depuis le cache du téléphone (Service Worker).');
-    if (A.fb > SEUILS.fb[0]) add(A.fb > SEUILS.fb[1] ? 'bad' : 'warn', 'Hébergement & réseau', 'La base de données Firebase est lente à répondre',
-        `Première lecture Firebase : ${sec(A.fb)} au 75e centile${A.fbc ? `, connexion temps réel établie après ${sec(A.fbc)}` : ''}.`,
-        'La base actuelle (…default-rtdb.firebaseio.com) est hébergée aux États-Unis. Une base en Europe (europe-west1, Belgique) réduirait la latence depuis le Sénégal.');
+    if (A.fbc > SEUILS.fbc[0] || A.fb > SEUILS.fb[0]) add(A.fbc > SEUILS.fbc[1] || A.fb > SEUILS.fb[1] ? 'bad' : 'warn', 'Hébergement & réseau', 'Les données arrivent tard (connexion Firebase)',
+        `La connexion à la base Firebase est établie ${A.fbc ? sec(A.fbc) : '—'} après l’ouverture de la page (75e centile)${A.fb ? `, première lecture en ${sec(A.fb)}` : ''} : les listes et chiffres s’affichent seulement après.`,
+        'Afficher tout de suite les dernières données connues (gardées sur le téléphone) puis les mettre à jour ; à plus long terme, une base en Europe (europe-west1) au lieu des États-Unis réduirait ce délai depuis le Sénégal.');
     if (A.inp > SEUILS.inp[0]) add(A.inp > SEUILS.inp[1] ? 'bad' : 'warn', 'Code', 'Les boutons réagissent avec retard',
         `Délai de réaction aux clics : ${sec(A.inp)} au 75e centile (objectif : moins de 200 ms).`,
         'Découper les traitements lourds (calculs de rapports, filtres de listes) pour ne pas bloquer l’écran.');
@@ -368,18 +389,14 @@ function recommandations(A) {
     if (A.fbd + A.off > Math.max(3, A.vues * 0.1)) add('warn', 'Réseau', 'Connexion internet instable',
         `${fmt(A.off)} passage${A.off > 1 ? 's' : ''} hors ligne et ${fmt(A.fbd)} coupure${A.fbd > 1 ? 's' : ''} Firebase pendant les visites.`,
         'Le mode hors ligne prend le relais ; vérifier la couverture réseau du poste ou un routeur 4G de secours.');
-    if (A.versions.length > 1) {
-        const [dern] = A.versions;
-        const autres = A.versions.slice(1).reduce((s, v) => s + v[1], 0);
-        if (autres > 0) add('warn', 'Cache & compression', 'Des appareils utilisent une ancienne version',
-            `${fmt(autres)} page${autres > 1 ? 's' : ''} vue${autres > 1 ? 's' : ''} avec une version différente de « ${esc(dern[0])} ».`,
-            'Demander aux agents concernés de fermer complètement l’application puis de la rouvrir.');
-    }
+    if (A.appareilsAnciens > 0) add('warn', 'Cache & compression', 'Des appareils utilisent une ancienne version',
+        `${fmt(A.appareilsAnciens)} appareil${A.appareilsAnciens > 1 ? 's' : ''} dont la dernière visite n’est pas sur la version la plus récente (« ${esc(A.derniereVersion)} »).`,
+        'Demander aux agents concernés de fermer complètement l’application puis de la rouvrir.');
     if (A.vues && (A.lents / A.vues > 0.3 || A.faibles / A.vues > 0.3)) add('warn', 'Appareils', 'Beaucoup d’appareils modestes ou de réseaux lents',
         `${pct(A.lents, A.vues)} % des visites en 2G/3G, ${pct(A.faibles, A.vues)} % sur des téléphones à 2 Go de mémoire ou moins.`,
         'Priorité aux pages légères : moins d’images, moins de scripts, listes paginées.');
     if (A.third > 6) add('warn', 'Code', 'Nombreux services externes',
-        `Jusqu’à ${A.third} fichiers chargés depuis d’autres sites sur une même page.`,
+        `Jusqu’à ${A.third} sites externes différents contactés par une même page.`,
         'Héberger localement les polices et limiter les bibliothèques externes.');
     if (!R.length) add('good', 'Bilan', 'Aucun problème important détecté', `Sur ${fmt(A.vues)} pages visitées pendant la période, les indicateurs sont dans les objectifs.`, 'Continuer la surveillance.');
     const ordre = { bad: 0, warn: 1, good: 2 };
@@ -418,8 +435,8 @@ function rendre(A) {
         <div class="kpis">
             <div class="card kpi"><div class="l">Pages vues</div><div class="v num">${fmt(A.vues)}</div><div class="s">${fmt(A.appareils)} appareil${A.appareils > 1 ? 's' : ''}</div></div>
             <div class="card kpi ${A.errs.length ? 'bad' : ''}"><div class="l">Erreurs</div><div class="v num">${fmt(A.errs.length)}</div><div class="s">${fmt(A.erreurs.length)} différente${A.erreurs.length > 1 ? 's' : ''}</div></div>
-            <div class="card kpi ${A.reqFail ? 'bad' : ''}"><div class="l">Requêtes en échec</div><div class="v num">${fmt(A.reqFail)}</div><div class="s">sur ${fmt(A.reqs.length)} relevées</div></div>
-            <div class="card kpi"><div class="l">Firebase</div><div class="v num">${A.fb ? sec(A.fb) : '—'}</div><div class="s">1re lecture · ${fmt(A.fbd)} coupure${A.fbd > 1 ? 's' : ''}</div></div>
+            <div class="card kpi ${A.reqFail ? 'bad' : ''}"><div class="l">Requêtes en échec</div><div class="v num">${fmt(A.reqFail)}</div><div class="s">sur ${fmt(A.reqs.length)} relevées${A.refus ? ` · ${fmt(A.refus)} mot${A.refus > 1 ? 's' : ''} de passe erroné${A.refus > 1 ? 's' : ''}` : ''}</div></div>
+            <div class="card kpi ${niveau('fbc', A.fbc) === 'bad' ? 'bad' : ''}"><div class="l">Connexion Firebase</div><div class="v num">${A.fbc ? sec(A.fbc) : '—'}</div><div class="s">données disponibles · ${fmt(A.fbd)} coupure${A.fbd > 1 ? 's' : ''}</div></div>
             <div class="card kpi"><div class="l">Chargement complet</div><div class="v num">${A.load ? sec(A.load) : '—'}</div><div class="s">1er affichage ${A.fcp ? sec(A.fcp) : '—'}</div></div>
             <div class="card kpi"><div class="l">Données / page</div><div class="v num">${A.poids ? kb(A.poids) : '—'}</div><div class="s">${A.cache} % depuis le cache</div></div>
             <div class="card kpi"><div class="l">Tâches longues</div><div class="v num">${sec(A.ltms)}</div><div class="s">en moyenne par page</div></div>
@@ -466,7 +483,7 @@ function rendre(A) {
         <div class="card rows">${A.requetes.length ? A.requetes.slice(0, 30).map(r => `
             <div class="row"><span class="n">${esc(r.u)}</span><span class="r num"><span class="pill ${r.p95 > 3000 ? 'bad' : r.p95 > 1000 ? 'warn' : 'good'}">${sec(r.p95)}</span></span>
             <span class="d">${fmt(r.n)} appel${r.n > 1 ? 's' : ''} · médiane ${sec(r.p50)} · max ${sec(r.max)}${r.fail ? ` · <b style="color:var(--bad)">${fmt(r.fail)} échec${r.fail > 1 ? 's' : ''}</b>` : ''}</span></div>`).join('') : '<div class="empty">Aucune requête relevée</div>'}</div>
-        ${A.reqs.some(e => !e.st || e.st >= 400) ? `<div class="card rows" style="margin-top:10px"><div class="sub-t">Derniers échecs</div>${A.reqs.filter(e => !e.st || e.st >= 400).slice(0, 10).map(e => `
+        ${A.reqs.some(estEchec) ? `<div class="card rows" style="margin-top:10px"><div class="sub-t">Derniers échecs</div>${A.reqs.filter(estEchec).slice(0, 10).map(e => `
             <div class="row"><span class="n">${esc(e.m)} ${esc(e.u)}</span><span class="r">${statutCode(e.st)}</span><span class="d">${e.v && !village ? esc(nomVillage(e.v)) + ' · ' : ''}${esc(nomPage(e.p))} · ${esc(ROLES[e.r] || e.r || '')} · ${sec(e.ms)} · ${quand(e.c)}</span></div>`).join('')}</div>` : ''}
     </section>
 
@@ -527,7 +544,7 @@ function exporter() {
     const A = analyser(dernier.events);
     const resume = {
         pages_vues: A.vues, appareils: A.appareils, erreurs: A.errs.length, requetes_en_echec: A.reqFail,
-        p75_ms: { lcp: A.lcp, fcp: A.fcp, inp: A.inp, ttfb: A.ttfb, chargement: A.load, firebase: A.fb }, cls_p75: A.cls,
+        p75_ms: { lcp: A.lcp, fcp: A.fcp, inp: A.inp, ttfb: A.ttfb, chargement: A.load, firebase_connexion: A.fbc, firebase_lecture: A.fb }, cls_p75: A.cls,
         par_page: A.parPage.map(p => ({ page: nomPage(p.p), chemin: p.p, visites: p.n, lcp_ms: p.lcp, chargement_ms: p.load, inp_ms: p.inp, ko: p.kb, firebase_ms: p.fb, erreurs: p.err })),
         par_village: A.parVillage.map(g => ({ village: nomVillage(g.v), id: g.v, visites: g.n, appareils: g.appareils, lcp_ms: g.lcp, ttfb_ms: g.ttfb, firebase_ms: g.fb, coupures: g.off, erreurs: g.err, requetes_en_echec: g.fail })),
         erreurs_groupees: A.erreurs.map(e => ({ type: e.t, message: e.m, occurrences: e.n, villages: [...e.villages].map(nomVillage), pages: [...e.pages], roles: [...e.roles], appareils: e.appareils.size, derniere: new Date(e.last).toISOString() })),
