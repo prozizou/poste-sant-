@@ -4,7 +4,7 @@
 //  Cache limité aux ressources publiques explicitement autorisées.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION     = 'v84-appro-montants-20261208';
+const APP_VERSION     = 'v86-supervision-export-20261216';
 const CACHE_STATIC    = `ps-diandioly-static-${APP_VERSION}`;
 const CACHE_FONTS     = `ps-diandioly-fonts-${APP_VERSION}`;
 
@@ -67,6 +67,8 @@ const STATIC_ASSETS = [
   '/domain-values.mjs',
   '/data-quality.js',
   '/village-client.js',
+  '/perf-monitor.js',
+  '/accueil/supervision.html',
   '/access-panel.css',
   '/accueil/menu_superadmin.html',
   '/accueil/equipe.html',
