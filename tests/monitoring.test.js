@@ -70,6 +70,18 @@ test('Supervision : mesures rangées par village et par jour, rôle fixé par le
   assert.equal(v['2026-12-16'].k1.c, now);
 });
 
+test('Supervision : une mesure renvoyée deux fois n’est enregistrée qu’une fois', async () => {
+  const db = fakeDb();
+  const now = Date.parse('2026-12-16T10:00:00Z');
+  const lot = { d: 'abcdefghij', ev: [{ k: 'page', i: 'abcdefghijmq1x2y0ab12', c: now }, { k: 'err', i: 'autreappareil0123', c: now }] };
+  let i = 0;
+  await enregistrer(db, 'diandioly', 'admin', lot, now, () => 'k' + i++);
+  await enregistrer(db, 'diandioly', 'admin', lot, now, () => 'k' + i++);
+  const cles = Object.keys(db.state.monitoring.diandioly['2026-12-16']).sort();
+  // Même identifiant → même clé ; identifiant d'un autre appareil refusé → clé serveur.
+  assert.deepEqual(cles, ['abcdefghijmq1x2y0ab12', 'k0', 'k1']);
+});
+
 test('Supervision : purge au-delà de 14 jours et lecture de la période demandée', async () => {
   const now = Date.parse('2026-12-16T10:00:00Z');
   const db = fakeDb({ monitoring: { diandioly: {
@@ -104,7 +116,7 @@ test('Supervision : lecture de tous les villages, chaque mesure porte son villag
     monitoring: { diandioly: { '2026-12-16': { a: { k: 'page', c: 1 } } }, 'keur-moussa': { '2026-12-15': { b: { k: 'err', c: 2 } } } },
   });
   const v = await listeVillages(db);
-  assert.deepEqual(v, [{ id: 'diandioly', nom: 'Diandioly' }, { id: 'keur-moussa', nom: 'Keur Moussa' }]);
+  assert.deepEqual(v, [{ id: 'diandioly', nom: 'Diandioly' }, { id: 'keur-moussa', nom: 'Keur Moussa' }, { id: '_superadmin', nom: 'Super administration' }]);
   const ev = await lireVillages(db, v.map(x => x.id), 7, now);
   assert.deepEqual(ev.map(e => [e.v, e.c]), [['keur-moussa', 2], ['diandioly', 1]]);
 });

@@ -487,6 +487,9 @@ $('logout').addEventListener('click',async()=>{await signOut(auth);location.repl
 
 onAuthStateChanged(auth,async user=>{
     if(!user){location.replace('../index.html');return;}
+    // Supervision : la page super admin n'utilise pas village-client.js, le jeton est donné ici.
+    const jeton=()=>user.getIdToken().then(t=>{if(auth.currentUser?.uid===user.uid)window.__psMon?.token(t,user.uid);}).catch(()=>{});
+    jeton();setInterval(jeton,40*60*1000);
     const email=user.email||'';const av=$('user-initials');av.textContent=email.slice(0,2).toUpperCase();av.title=email;
     skeleton($('villages'),3);
     await load();

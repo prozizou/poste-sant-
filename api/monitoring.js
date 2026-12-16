@@ -13,6 +13,9 @@ const { identifierVillage } = require('./_village.js');
 const { identity, SLUG, forbidden } = require('./_access.js');
 
 const RETENTION_JOURS = 14;
+// Visites du super administrateur : rangées à part (« _ » n'est jamais un identifiant de village).
+const SUPER = '_superadmin';
+const ID_MESURE = /^[a-z0-9]{12,40}$/;
 const MAX_EVENTS = 60;
 const MAX_LECTURE = 6000;
 const fail = (status, msg) => Object.assign(new Error(msg), { status });
@@ -84,7 +87,9 @@ async function enregistrer(db, villageId, role, body, now = Date.now(), newKey) 
     if (!e) continue;
     // Horodatage client accepté seulement s'il est plausible (file d'attente hors ligne ≤ 3 jours).
     const ts = e.c > now - 3 * 86400000 && e.c <= now + 60000 ? e.c : now;
-    updates[`${jour(ts)}/${newKey()}`] = { ...e, c: ts, r: role, d: device };
+    // Clé = identifiant de la mesure : un renvoi écrase au lieu de dupliquer.
+    const id = typeof raw.i === 'string' && ID_MESURE.test(raw.i) && device && raw.i.startsWith(device) ? raw.i : newKey();
+    updates[`${jour(ts)}/${id}`] = { ...e, c: ts, r: role, d: device };
     n++;
   }
   if (n) await db.ref(`monitoring/${villageId}`).update(updates);
@@ -109,7 +114,8 @@ async function listeVillages(db) {
   const reg = (await db.ref('villages_registry').once('value')).val() || {};
   return Object.entries(reg).filter(([id]) => SLUG.test(id))
     .map(([id, v]) => ({ id, nom: String(v?.nom || id).slice(0, 100) }))
-    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+    .concat([{ id: SUPER, nom: 'Super administration' }]);
 }
 
 // Lecture d'un village, ou de tous (chaque mesure porte alors son village).
@@ -149,7 +155,7 @@ module.exports = async (req, res) => {
       await superAdmin(db, user);
       const q = req.query || Object.fromEntries(new URL(req.url, 'http://x').searchParams);
       const village = String(q.village || '');
-      if (village && !SLUG.test(village)) throw fail(422, 'Village invalide.');
+      if (village && village !== SUPER && !SLUG.test(village)) throw fail(422, 'Village invalide.');
       if (req.method === 'DELETE') {
         await supprimerTout(db, village);
         return res.status(200).json({ ok: true });
@@ -163,7 +169,14 @@ module.exports = async (req, res) => {
       return res.status(200).json({ jours, village, villages, events, genere: Date.now(), region: process.env.VERCEL_REGION || '' });
     }
 
-    const { villageId, role } = await identifierVillage(db, user);
+    let villageId, role;
+    try { ({ villageId, role } = await identifierVillage(db, user)); }
+    catch (e) {
+      if (e.status !== 403) throw e;
+      const actor = await identity(db, user).catch(() => null);
+      if (!actor?.global) throw e;
+      villageId = SUPER; role = 'superadmin';
+    }
     const now = Date.now();
     limiter(user.uid, now);
     const body = readJsonBody(req, 65536);
@@ -175,4 +188,4 @@ module.exports = async (req, res) => {
     return res.status(e.status || 500).json({ error: e.status ? e.message : 'Service temporairement indisponible.' });
   }
 };
-module.exports.__test = { nettoyer, enregistrer, purger, lire, lireVillages, listeVillages, jour, supprimerTout, superAdmin };
+module.exports.__test = { SUPER, nettoyer, enregistrer, purger, lire, lireVillages, listeVillages, jour, supprimerTout, superAdmin };

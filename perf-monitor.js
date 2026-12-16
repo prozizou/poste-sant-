@@ -25,6 +25,8 @@
   const cut = (s, n) => String(s == null ? '' : s).slice(0, n);
 
   let token = '';
+  let owner = '';             // compte connecté : chaque mesure lui est rattachée
+  let seq = 0;
   let queue = [];
   let sending = false;
   let flushTimer = null;
@@ -50,9 +52,16 @@
     } catch (e) { return cut(u, 140); }
   }
 
+  // Adresses de télémétrie Google (Analytics) : bruit, jamais mesurées.
+  const IGNORE = /google-analytics\.com|googletagmanager\.com|\/gen_204/;
+
   function push(ev) {
     ev.p = ev.p || page;
     ev.c = Date.now();
+    // Identifiant unique : un renvoi (coupure, page quittée) ne crée pas de doublon côté serveur.
+    ev.i = (device || 'x') + Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 6);
+    // Propriétaire : une mesure prise sous un compte n'est jamais envoyée avec le jeton d'un autre.
+    ev.o = owner;
     queue.push(ev);
     if (queue.length > MAX_Q) queue.splice(0, queue.length - MAX_Q);
     // Les erreurs remontent vite ; le reste part avec la mesure de la page.
@@ -100,7 +109,7 @@
     const origFetch = window.fetch;
     window.fetch = function (input, init) {
       const url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (url.indexOf(ENDPOINT) !== -1) return origFetch.apply(this, arguments);
+      if (url.indexOf(ENDPOINT) !== -1 || IGNORE.test(url)) return origFetch.apply(this, arguments);
       const method = (init && init.method) || (input && input.method) || 'GET';
       const t = now();
       return origFetch.apply(this, arguments).then(res => { noteReq(url, method, now() - t, res.status); return res; },
@@ -144,16 +153,19 @@
     pageSent = true;
     const nav = perf.getEntriesByType('navigation')[0] || {};
     const res = perf.getEntriesByType('resource');
-    let kb = (nav.transferSize || 0) / 1024, third = 0, cached = 0;
+    let kb = (nav.transferSize || 0) / 1024, cached = 0;
+    const hosts = new Set();
     const heavy = [];
     res.forEach(r => {
       const tKb = (r.transferSize || 0) / 1024, dKb = (r.decodedBodySize || 0) / 1024, eKb = (r.encodedBodySize || 0) / 1024;
       kb += tKb;
       if (r.transferSize === 0 && r.decodedBodySize > 0) cached++;
       let host = ''; try { host = new URL(r.name).hostname; } catch (e) { /* ignoré */ }
-      if (host && host !== location.hostname) third++;
-      const text = /\.(js|mjs|css|html|json|svg)(\?|$)/i.test(r.name) || r.initiatorType === 'script' || r.initiatorType === 'css';
-      const uncompressed = text && eKb > 20 && r.encodedBodySize === r.decodedBodySize;
+      if (host && host !== location.hostname && !IGNORE.test(r.name)) hosts.add(host);
+      // Compression vérifiable seulement pour un fichier texte reçu du réseau,
+      // sans passer par le Service Worker (qui masque les tailles réelles).
+      const text = /\.(js|mjs|css|html|json|svg)(\?|$)/i.test(r.name) && !/\.woff2?(\?|$)/i.test(r.name);
+      const uncompressed = text && eKb > 20 && r.transferSize > 0 && !r.workerStart && r.encodedBodySize === r.decodedBodySize;
       if (dKb >= HEAVY_KB || r.duration >= 2500 || uncompressed) {
         heavy.push({ u: cleanUrl(r.name), t: cut(r.initiatorType, 16), kb: r0(Math.max(tKb, eKb, dKb)), ms: r0(r.duration), z: uncompressed ? 0 : 1, ca: r.transferSize === 0 ? 1 : 0 });
       }
@@ -167,7 +179,7 @@
       ttfb: r0(nav.responseStart), fcp: r0(v.fcp), lcp: r0(v.lcp), cls: Math.round(v.cls * 1000) / 1000, inp: r0(v.inp),
       dcl: r0(nav.domContentLoadedEventEnd), load: r0(nav.loadEventEnd),
       sw: nav.workerStart > 0 ? 1 : 0, nc: nav.transferSize === 0 && nav.decodedBodySize > 0 ? 1 : 0,
-      kb: r0(kb), nres: res.length, cres: cached, third,
+      kb: r0(kb), nres: res.length, cres: cached, third: hosts.size,
       lt: v.lt, ltms: r0(v.ltms), ltmax: r0(v.ltmax), off: v.off,
       dur: r0(now() / 1000),
       net: cut(c.effectiveType || '', 8), rtt: r0(c.rtt), dl: Math.round((c.downlink || 0) * 10) / 10, sd: c.saveData ? 1 : 0,
@@ -184,9 +196,14 @@
   function flush() {
     if (!queue.length) return;
     if (!token || sending) { persist(); return; }
+    // Mesures d'un autre compte (appareil partagé) : abandonnées, jamais réattribuées.
+    queue = queue.filter(e => !e.o || e.o === owner);
+    if (!queue.length) return;
     let batch = queue.splice(0, 50);
-    let body = JSON.stringify({ d: device, ev: batch });
-    while (body.length > 60000 && batch.length > 1) { queue.unshift(batch.pop()); body = JSON.stringify({ d: device, ev: batch }); }
+    // Le propriétaire (uid) reste sur l'appareil : le serveur le déduit du jeton.
+    const corps = () => JSON.stringify({ d: device, ev: batch.map(e => { const c = Object.assign({}, e); delete c.o; return c; }) });
+    let body = corps();
+    while (body.length > 60000 && batch.length > 1) { queue.unshift(batch.pop()); body = corps(); }
     sending = true;
     try {
       fetch(ENDPOINT, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body })
@@ -204,7 +221,14 @@
 
   window.__psMon = {
     // Jeton Firebase de l'utilisateur connecté (fourni par village-client.js).
-    token(t) { token = typeof t === 'string' ? t : ''; if (token && queue.length) setTimeout(flush, 3000); },
+    token(t, uid) {
+      token = typeof t === 'string' ? t : '';
+      const nouveau = token && typeof uid === 'string' ? uid : '';
+      // Mesures prises avant la connexion (page de connexion) : rattachées au compte qui se connecte.
+      if (nouveau) queue.forEach(e => { if (!e.o) e.o = nouveau; });
+      owner = nouveau;
+      if (token && queue.length) setTimeout(flush, 3000);
+    },
     // Mesure applicative : fb = 1re lecture Firebase, fbc = connexion temps réel, fbd = coupures.
     metric(name, value) { if (/^[a-z]{2,6}$/.test(name)) extra[name] = r0(value); },
     increment(name) { if (/^[a-z]{2,6}$/.test(name)) extra[name] = (extra[name] || 0) + 1; },
