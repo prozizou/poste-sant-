@@ -7,7 +7,7 @@ import { villageRef, chargerVillage, villageActuel } from '../village-client.js'
 await chargerVillage();
 import { roleServeur } from '../role-server.js';
 import { desabonnerPushAdmin } from '../notifications-admin.js';
-import { ref, push, onValue, off, get, update, runTransaction }
+import { ref, push, onValue, off, get, update, runTransaction, query, orderByChild, startAt }
     from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
 import { onAuthStateChanged, signOut }
     from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
@@ -186,6 +186,9 @@ document.getElementById('op-heure')?.addEventListener('change', () => {
 });
 document.getElementById('op-date')?.addEventListener('change', () => {
     if (validerOpDate()) majBackdateUI();
+    // Jour antérieur à la fenêtre récente : il faut ses tickets (numéro
+    // d'attente prévisionnel, recherche du patient).
+    if (getOpTimestamp() < DEBUT_RECENT) chargerHistoriqueComplet();
     if (document.getElementById('m-search-patient')?.value.trim()) window.filtrerPatients();
 });
 document.getElementById('btn-reset-date')?.addEventListener('click', () => {
@@ -525,21 +528,58 @@ function updateStats() {
 }
 
 // ── FIREBASE LISTENERS ───────────────────────────
-onValue(ticketRef, snap => {
+// Données récentes seulement : la caisse ne montre que la journée, la semaine
+// et le mois. Retélécharger et retraiter TOUT l'historique à chaque
+// encaissement bloquait les téléphones (jusqu'à 10 s) en 2G. L'historique
+// complet n'est chargé qu'à la demande : filtre Trimestre/Année/Tout, ou
+// saisie a posteriori avant le début de la fenêtre récente.
+const DEBUT_RECENT = (() => {
+    const d = new Date(); d.setHours(0, 0, 0, 0);
+    const debutMois = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    return Math.min(debutMois, d.getTime() - 7 * 86400000);
+})();
+let historiqueComplet = false;
+let arretTickets = null, arretVentes = null;
+
+function source(refBase) {
+    return historiqueComplet ? refBase : query(refBase, orderByChild('date_heure_ts'), startAt(DEBUT_RECENT));
+}
+
+function ecouterVentes() {
+    arretTickets?.(); arretVentes?.();
+    arretTickets = onValue(source(ticketRef), recevoirTickets);
+    arretVentes  = onValue(source(medVenteRef), recevoirVentes);
+}
+
+function chargerHistoriqueComplet() {
+    if (historiqueComplet) return;
+    historiqueComplet = true;
+    toast("Chargement de tout l'historique…", 'ok');
+    ecouterVentes();
+}
+window.chargerHistoriqueComplet = chargerHistoriqueComplet;
+
+function besoinHistoriqueComplet(periode) {
+    return !historiqueComplet && !['day', 'week', 'month'].includes(periode);
+}
+
+function recevoirTickets(snap) {
     allTickets = [];
     snap.forEach(c => { allTickets.push({ ...c.val(), _key:c.key, _ts:getSafeTs(c.val()) }); });
     allTickets.sort((a,b)=>b._ts-a._ts);
     updateStats(); renderHistTickets();
     loadedT=true; checkLoadState();
-});
+}
 
-onValue(medVenteRef, snap => {
+function recevoirVentes(snap) {
     allMedVentes = [];
     snap.forEach(c => { allMedVentes.push({ ...c.val(), _key:c.key, _ts:getSafeTs(c.val()) }); });
     allMedVentes.sort((a,b)=>b._ts-a._ts);
     updateStats(); renderHistMeds();
     loadedM=true; checkLoadState();
-});
+}
+
+ecouterVentes();
 
 onValue(stockRef, snap => {
     allStock = [];
@@ -755,6 +795,7 @@ window.renderHistTickets = function() {
     const tbody=document.getElementById('hist-tickets');
     const cards=document.getElementById('hist-tickets-cards');
     const filter=document.getElementById('filter-tickets').value;
+    if (besoinHistoriqueComplet(filter)) { chargerHistoriqueComplet(); return; }
     let list = filterByPeriod(allTickets, filter);
     const isAdmin = (sessionStorage.getItem('userRole') === 'admin');
     const countEl = document.getElementById('hist-tickets-count');
@@ -1190,6 +1231,7 @@ window.renderHistMeds = function() {
     const tbody=document.getElementById('hist-meds');
     const cards=document.getElementById('hist-meds-cards');
     const filter=document.getElementById('filter-meds').value;
+    if (besoinHistoriqueComplet(filter)) { chargerHistoriqueComplet(); return; }
     let list=filterByPeriod(allMedVentes,filter);
     // La suppression définitive est réservée à l'administrateur (le caissier a l'annulation).
     const isAdmin = (sessionStorage.getItem('userRole') === 'admin');
@@ -1719,7 +1761,7 @@ function filterByPeriod(list, period) {
     return list;
 }
 
-window.addEventListener('beforeunload', () => { off(ticketRef); off(medVenteRef); off(stockRef); });
+window.addEventListener('beforeunload', () => { arretTickets?.(); arretVentes?.(); off(stockRef); });
 // Dispatch explicite : aucun nom de fonction venant de la base n'est exécuté.
 bindRecordActions(document, {
     reimprimerTicket: key => window.reimprimerTicket(key),

@@ -20,10 +20,12 @@
         ".read": false,
         ".write": false,
         "ticket_dbase": {
+          ".indexOn": "date_heure_ts",
           ".read": "((auth != null && root.child('db_users').child(auth.uid).child('village_id').val() === $villageId && root.child('villages_registry').child($villageId).child('active').val() === true && (!root.child('villages_registry').child($villageId).child('expires_ts').exists() || root.child('villages_registry').child($villageId).child('expires_ts').val() > now)) && (auth != null && root.child('db_users').child(auth.uid).child('role').exists())) && root.child('db_users').child(auth.uid).child('active').val() !== false",
           ".write": false
         },
         "vente_medicaments": {
+          ".indexOn": "date_heure_ts",
           ".read": "((auth != null && root.child('db_users').child(auth.uid).child('village_id').val() === $villageId && root.child('villages_registry').child($villageId).child('active').val() === true && (!root.child('villages_registry').child($villageId).child('expires_ts').exists() || root.child('villages_registry').child($villageId).child('expires_ts').val() > now)) && (auth != null && root.child('db_users').child(auth.uid).child('role').exists())) && root.child('db_users').child(auth.uid).child('active').val() !== false",
           ".write": false
         },
