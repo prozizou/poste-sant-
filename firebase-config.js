@@ -5,7 +5,6 @@
 // Les nouveaux agents/villages sont créés côté serveur avec scripts/provision-village.js.
 // ATTENTION : migrer les données ET les affectations avant la mise en ligne des règles.
 import { initializeApp }     from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-import { getAnalytics }      from "https://www.gstatic.com/firebasejs/10.8.1/firebase-analytics.js";
 import { getDatabase }       from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
 import { getAuth }           from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
 
@@ -17,24 +16,17 @@ const firebaseConfig = {
     projectId:         "poste-sante-280b2",
     storageBucket:     "poste-sante-280b2.firebasestorage.app",
     messagingSenderId: "204790038326",
-    appId:             "1:204790038326:web:8a24c27204e296de577d97",
-    measurementId:     "G-FVSGF6X7D1"
+    appId:             "1:204790038326:web:8a24c27204e296de577d97"
 };
 
 // Initialisation des services Firebase
 const app = initializeApp(firebaseConfig);
 
-// Google Analytics n'est utilisé nulle part ailleurs dans l'application —
-// getAnalytics() peut lever une exception synchrone dans certains contextes
-// (navigateur/webview qui bloque le stockage tiers, mode privé, connexion
-// hors-ligne au démarrage…). Si elle n'était pas isolée dans son propre
-// try/catch, une telle exception faisait échouer TOUT ce module : plus
-// aucune page ne pouvait alors importer { auth, db }, cassant l'authentification
-// et la connexion automatique sur l'ensemble de l'application — y compris la
-// page de connexion elle-même, qui redemandait alors email + code à chaque
-// ouverture puisque le script gérant la session ne s'exécutait jamais.
-let analytics = null;
-try { analytics = getAnalytics(app); } catch (e) { console.warn('[Firebase] Analytics indisponible (ignoré) :', e); }
+// Google Analytics a été retiré : jamais consulté, il téléchargeait ~160 Ko
+// de script et sa configuration (10 à 30 s en 2G) et ses envois occupaient la
+// connexion pendant les encaissements. `analytics` reste exporté (null) pour
+// compatibilité. Ne pas remettre measurementId : il réactiverait la collecte.
+const analytics = null;
 
 const db   = getDatabase(app);        // ✅ Realtime Database
 const auth = getAuth(app);            // Authentification
