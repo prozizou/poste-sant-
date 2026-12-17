@@ -79,6 +79,20 @@ test('Une ressource publique connue reste disponible hors ligne', async () => {
   assert.equal(await (await w.request('/record-actions.js')).text(), 'network');
 });
 
+test('Une ressource connue déjà en cache est servie sans attendre le réseau, puis mise à jour', async () => {
+  const w = worker();
+  await w.request('/facturation/script.js');                  // 1re visite : réseau puis cache
+  const cache = [...w.stores.entries()].find(([n]) => /static/.test(n))[1];
+  const cle = origin + '/facturation/script.js';
+  cache.set(cle, new Response('ancienne version'));
+  // En ligne : la version en cache répond tout de suite, le réseau la remplace en arrière-plan.
+  assert.equal(await (await w.request('/facturation/script.js')).text(), 'ancienne version');
+  assert.equal(await cache.get(cle).clone().text(), 'network');
+  // Hors ligne : la version en cache répond toujours.
+  w.offline();
+  assert.equal(await (await w.request('/facturation/script.js')).text(), 'network');
+});
+
 test('Le serveur peut interdire le cache même pour une ressource connue', async () => {
   const w = worker(); w.privateResponse();
   await w.request('/index.html');

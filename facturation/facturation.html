@@ -11,6 +11,59 @@
     <link rel="stylesheet" href="style.css">
     <!-- Chargé avant le rendu : pose html[data-view] sans flash de mise en page. -->
     <script src="view-mode.js"></script>
+    <script>
+    // Boutons touchés avant la fin du chargement de script.js (Firebase et
+    // vérification du compte : plusieurs secondes en 2G). Sans cela, chaque
+    // appui levait « … is not defined » et ne faisait rien (supervision).
+    // Les actions d'affichage sont rejouées dès que la caisse est prête ;
+    // les encaissements et confirmations attendent un nouvel appui.
+    (function () {
+        var REJOUER = ['switchSection', 'switchTab', 'selectTarif', 'calcMonnaieT', 'calcMonnaieM',
+            'setMontantRecuT', 'setMontantRecuM', 'toggleBackdateExpand', 'toggleBackdateInfo', 'toggleDropdown',
+            'filtrerMeds', 'filtrerPatients', 'filtrerModifMeds', 'renderHistTickets', 'renderHistMeds'];
+        var ATTENDRE = ['encaisserTicket', 'encaisserMedicaments', 'confirmerAnnulation', 'confirmerModifMed',
+            'confirmerSuppression', 'connectPrinter', 'printTestTicket', 'setPrintMethod', 'checkAnnulationConfirm',
+            'checkModifConfirm', 'closeModalAnnulation', 'closeModalModifMed', 'closeModalSuppr', 'deconnexion'];
+        var file = [], bandeau = null;
+        function avis(texte) {
+            if (!document.body) return;
+            if (!bandeau) {
+                bandeau = document.createElement('div');
+                bandeau.setAttribute('role', 'status');
+                bandeau.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;max-width:calc(100% - 32px);padding:10px 16px;border-radius:10px;background:#1a3a5c;color:#fff;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);text-align:center';
+                document.body.appendChild(bandeau);
+            }
+            bandeau.textContent = texte;
+        }
+        REJOUER.forEach(function (n) {
+            if (typeof window[n] === 'function') return;
+            var attente = function () {
+                var args = [].slice.call(arguments);
+                file = file.filter(function (c) { return c.n !== n; });
+                file.push({ n: n, self: this, args: args });
+                avis('Chargement de la caisse… votre choix sera appliqué dans un instant.');
+            };
+            attente.__attente = true;
+            window[n] = attente;
+        });
+        ATTENDRE.forEach(function (n) {
+            if (typeof window[n] === 'function') return;
+            var attente = function () { avis('Chargement de la caisse… réessayez dans quelques secondes.'); };
+            attente.__attente = true;
+            window[n] = attente;
+        });
+        window.addEventListener('caisse-prete', function () {
+            if (bandeau) { bandeau.remove(); bandeau = null; }
+            file.forEach(function (c) {
+                var f = window[c.n];
+                if (typeof f === 'function' && !f.__attente) {
+                    try { f.apply(c.self, c.args); } catch (e) { console.error(e); }
+                }
+            });
+            file = [];
+        });
+    })();
+    </script>
 </head>
 <body>
 

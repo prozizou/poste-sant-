@@ -4,7 +4,7 @@
 //  Cache limité aux ressources publiques explicitement autorisées.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION     = 'v88-connexion-rapide-20261216';
+const APP_VERSION     = 'v89-cache-rapide-20261217';
 const CACHE_STATIC    = `ps-diandioly-static-${APP_VERSION}`;
 const CACHE_FONTS     = `ps-diandioly-fonts-${APP_VERSION}`;
 
@@ -175,16 +175,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Ressources publiques → réseau puis cache, sans variantes de requête.
+  // 4. Ressources publiques de l'application → cache d'abord, mise à jour en arrière-plan.
+  // Sur un réseau 2G/3G, attendre le réseau pour des fichiers déjà présents sur
+  // le téléphone coûtait jusqu'à 30-50 s par page (mesures de la supervision).
+  // Chaque déploiement change APP_VERSION : le nouveau Service Worker pré-charge
+  // alors tous les fichiers ensemble, la page et ses scripts restent cohérents.
   if (url.origin === self.location.origin && !url.search && STATIC_ASSETS.includes(url.pathname)) {
-    event.respondWith(
-      fetch(request).then((response) => {
-          if (response && response.status === 200 && !/no-store|private/i.test(response.headers.get('cache-control') || '')) {
-            event.waitUntil(caches.open(CACHE_STATIC).then((cache) => cache.put(request, response.clone())));
-          }
-          return response;
-      }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match('/offline.html') : Response.error()))
-    );
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_STATIC);
+      const cached = await cache.match(request);
+      const reseau = fetch(request).then(async (response) => {
+        if (response && response.status === 200 && !/no-store|private/i.test(response.headers.get('cache-control') || '')) {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      });
+      if (cached) {
+        event.waitUntil(reseau.catch(() => {}));
+        return cached;
+      }
+      try { return await reseau; }
+      catch { return (await caches.match(request)) || (request.mode === 'navigate' ? caches.match('/offline.html') : Response.error()); }
+    })());
     return;
   }
 

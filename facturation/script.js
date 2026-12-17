@@ -1735,3 +1735,7 @@ bindRecordActions(document, {
     retirerMed: key => window.retirerMed(key),
     quantity: (key, node) => window.modifierQte(key, Number(node.dataset.step)),
 });
+
+// Toutes les fonctions de la caisse sont définies : les appuis faits pendant
+// le chargement (voir facturation.html) peuvent être rejoués.
+window.dispatchEvent(new Event('caisse-prete'));
