@@ -303,10 +303,21 @@ async function statut(req,db,auth){
  if(fiche.active===false) return {statut:'compte_suspendu'};
  if(!SLUG.test(fiche.village_id||'')) return {statut:'non_configure'};
  const village=(await db.ref('villages_registry/'+fiche.village_id).once('value')).val();
- if(village?.active!==true) return {statut:'village_suspendu',village:String(village?.nom||fiche.village_id),motif:String(village?.suspension?.motif||''),
-  ...(village?.suspension?.type==='abonnement'?{abonnement:true,wave_url:ABONNEMENT.wave_url,montant:ABONNEMENT.montant}:{})};
- if(Number(village.expires_ts)>0 && Number(village.expires_ts)<Date.now()) return {statut:'village_expire',village:String(village?.nom||fiche.village_id),expires_ts:Number(village.expires_ts),
-  abonnement:true,wave_url:ABONNEMENT.wave_url,montant:ABONNEMENT.montant};
+ // Coupure pour abonnement impayé : seul l'administrateur du poste reçoit le motif
+ // et les informations de paiement ; le reste de l'équipe ne voit qu'un accès
+ // momentanément indisponible.
+ const admin=fiche.role==='admin';
+ const paiement={abonnement:true,wave_url:ABONNEMENT.wave_url,montant:ABONNEMENT.montant,mois:moisCourant()};
+ const nom=String(village?.nom||fiche.village_id);
+ if(village?.active!==true){
+  const impaye=village?.suspension?.type==='abonnement';
+  if(impaye&&!admin) return {statut:'indisponible'};
+  return {statut:'village_suspendu',village:nom,motif:String(village?.suspension?.motif||''),...(impaye?paiement:{})};
+ }
+ if(Number(village.expires_ts)>0 && Number(village.expires_ts)<Date.now()){
+  if(!admin) return {statut:'indisponible'};
+  return {statut:'village_expire',village:nom,expires_ts:Number(village.expires_ts),...paiement};
+ }
  return {statut:'actif'};
 }
 async function handler(req,res){
@@ -326,4 +337,4 @@ async function handler(req,res){
  }
 }
 module.exports=handler;
-module.exports.__test={assignAccount,changeStaff,perform,listing,ABONNEMENT,moisCourant,apresLimite,carteVisible,echeance,echeanceInitiale};
+module.exports.__test={statut,assignAccount,changeStaff,perform,listing,ABONNEMENT,moisCourant,apresLimite,carteVisible,echeance,echeanceInitiale};

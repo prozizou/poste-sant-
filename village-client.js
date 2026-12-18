@@ -1,6 +1,7 @@
 // Isolation multi-villages : le contexte vient UNIQUEMENT du compte Firebase.
 // Aucune requête métier n'est autorisée tant que l'affectation n'a pas été vérifiée.
 import { auth, db } from './firebase-config.js';
+import { messageRefus } from './refus-acces.js';
 import { ref, get, onValue } from 'https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js';
 import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js';
 
@@ -180,10 +181,8 @@ onAuthStateChanged(auth, u => {
         contexte = null;
         try {
           const r = await fetch('/api/access-management?scope=statut', { headers: { Authorization: 'Bearer ' + await u.getIdToken() }, cache: 'no-store' });
-          const d = await r.json();
-          if (d?.statut === 'village_suspendu' && d.abonnement) sessionStorage.setItem('refusAcces', JSON.stringify({ msg: 'Accès coupé : abonnement du village « ' + d.village + ' » non payé.', sub: (d.motif ? d.motif + ' ' : '') + 'Paiement Wave : ' + d.wave_url }));
-          else if (d?.statut === 'village_expire') sessionStorage.setItem('refusAcces', JSON.stringify({ msg: 'Accès coupé : abonnement du village « ' + d.village + ' » non payé.', sub: 'Paiement Wave : ' + d.wave_url }));
-          else if (d?.statut === 'village_suspendu') sessionStorage.setItem('refusAcces', JSON.stringify({ msg: 'Accès suspendu : le village « ' + d.village + ' » est bloqué.', sub: d.motif ? 'Motif : ' + d.motif : 'Contactez le super administrateur.' }));
+          const refus = messageRefus(await r.json());
+          if (refus) sessionStorage.setItem('refusAcces', JSON.stringify(refus));
         } catch (e) {}
         const msg = sessionStorage.getItem('refusAcces');
         localStorage.removeItem('savedRole'); sessionStorage.clear();

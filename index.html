@@ -340,6 +340,22 @@
         @keyframes reqFade{from{opacity:0}to{opacity:1}}
         @keyframes reqPop{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
         @media(prefers-reduced-motion:reduce){.req-overlay.open,.req-modal{animation:none;}}
+        /* Dialogue de paiement de l'abonnement (administrateur uniquement) */
+        .pay-ico{background:var(--danger-bg)!important;color:var(--danger)!important;}
+        .pay-montant{text-align:center;background:var(--bg);border-radius:14px;padding:14px 12px;margin-bottom:16px;}
+        .pay-montant strong{display:block;font-size:1.7rem;font-weight:800;color:var(--primary);letter-spacing:-.02em;}
+        .pay-montant span{font-size:.78rem;color:var(--muted);}
+        .pay-steps{list-style:none;counter-reset:pay;margin-bottom:16px;}
+        .pay-steps li{counter-increment:pay;display:flex;gap:10px;align-items:flex-start;font-size:.84rem;line-height:1.45;color:var(--text);margin-bottom:10px;}
+        .pay-steps li::before{content:counter(pay);flex-shrink:0;width:24px;height:24px;border-radius:50%;background:var(--primary-bg);color:var(--primary);font-weight:800;font-size:.78rem;display:flex;align-items:center;justify-content:center;}
+        .pay-wave{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:13px;border-radius:11px;background:#1dc8ff;color:#06263a;font-weight:800;font-size:.95rem;text-decoration:none;margin-bottom:10px;}
+        .pay-wave:hover{filter:brightness(.95);}
+        .pay-wave[hidden]{display:none;}
+        .pay-wave .icon{width:18px;height:18px;}
+        .pay-call{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px;border-radius:11px;border:1.5px solid var(--border);background:var(--card-bg);color:var(--primary);font-weight:700;font-size:.88rem;text-decoration:none;}
+        .pay-call .icon{width:16px;height:16px;}
+        .pay-note{font-size:.74rem;color:var(--muted);text-align:center;margin-top:12px;line-height:1.45;}
+        .msg-pay{display:inline-block;margin-top:8px;padding:7px 12px;border-radius:9px;border:none;background:var(--danger);color:#fff;font-family:inherit;font-size:.8rem;font-weight:700;cursor:pointer;}
     </style>
 </head>
 <body>
@@ -436,6 +452,32 @@
             </div>
         </div>
 
+        <!-- ══ PAIEMENT DE L'ABONNEMENT (administrateur du poste uniquement) ══ -->
+        <div class="req-overlay" id="pay-overlay" role="dialog" aria-modal="true" aria-labelledby="pay-title">
+            <div class="req-modal">
+                <button type="button" class="req-x" id="pay-x" aria-label="Fermer"><svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                <div class="req-head">
+                    <div class="req-head-ico pay-ico"><svg class="icon" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg></div>
+                    <div><h3 id="pay-title">Abonnement à régler</h3><p id="pay-sub"></p></div>
+                </div>
+                <div class="pay-montant"><strong id="pay-montant"></strong><span id="pay-mois"></span></div>
+                <ol class="pay-steps">
+                    <li>Payez le montant avec Wave en appuyant sur le bouton ci-dessous.</li>
+                    <li>Gardez le reçu Wave et prévenez le super administrateur.</li>
+                    <li>Dès qu'il confirme le paiement, toute l'équipe peut se reconnecter.</li>
+                </ol>
+                <a class="pay-wave" id="pay-wave" href="#" target="_blank" rel="noopener noreferrer">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg>
+                    Payer avec Wave
+                </a>
+                <a class="pay-call" href="tel:+221773500595">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/></svg>
+                    Prévenir le super administrateur
+                </a>
+                <p class="pay-note">Ce message n'est visible que par l'administrateur du poste. Le reste de l'équipe voit seulement que l'accès est indisponible.</p>
+            </div>
+        </div>
+
         <!-- ══ ÉCRAN « CHOISISSEZ VOTRE ESPACE » (uniquement si plusieurs rôles) ══ -->
         <div id="screen-rolepick">
             <div class="brand-logo">
@@ -454,6 +496,7 @@
     <script type="module">
         // 1. IMPORTS
         import { roleServeur } from './role-server.js';
+        import { messageRefus } from './refus-acces.js';
 import { auth, db } from './firebase-config.js'; // db est maintenant la Realtime Database
         import {
             signInWithEmailAndPassword,
@@ -526,25 +569,45 @@ import { auth, db } from './firebase-config.js'; // db est maintenant la Realtim
             return reel && ROLE_HOME[reel] ? [reel] : [];
         }
 
-        // Explique un refus d'accès : village suspendu (avec le motif du super administrateur) ou compte suspendu.
+        // Explique un refus d'accès. Le serveur ne donne le motif « impayé » et le
+        // lien de paiement qu'à l'administrateur du poste (voir refus-acces.js).
         async function expliquerRefus() {
             try {
                 const u = auth.currentUser; if (!u) return null;
                 const r = await fetch('/api/access-management?scope=statut', { headers: { Authorization: 'Bearer ' + await u.getIdToken() }, cache: 'no-store' });
                 const d = await r.json(); if (!r.ok || !d.ok) return null;
-                if (d.statut === 'village_suspendu' && d.abonnement) return { msg: 'Accès coupé : abonnement du village « ' + d.village + ' » non payé.', sub: (d.motif ? d.motif + ' ' : '') + 'Paiement Wave : ' + d.wave_url };
-                if (d.statut === 'village_suspendu') return { msg: 'Accès suspendu : le village « ' + d.village + ' » est bloqué.', sub: d.motif ? 'Motif : ' + d.motif : 'Contactez le super administrateur.' };
-                if (d.statut === 'village_expire' && d.abonnement) return { msg: 'Accès coupé : abonnement du village « ' + d.village + ' » non payé.', sub: 'Payez ' + Number(d.montant).toLocaleString('fr-FR') + ' F via Wave : ' + d.wave_url + ' — l’accès revient dès que le super administrateur confirme le paiement.' };
-                if (d.statut === 'village_expire') { const dt = new Date(d.expires_ts).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }); return { msg: 'Accès expiré : la période d’accès du village « ' + d.village + ' » est terminée.', sub: 'Échéance : ' + dt + '. Contactez le super administrateur.' }; }
-                if (d.statut === 'compte_suspendu') return { msg: 'Votre compte est suspendu.', sub: "Contactez l'administrateur de votre poste." };
+                return messageRefus(d);
             } catch (e) {}
             return null;
+        }
+        const payOverlay = document.getElementById('pay-overlay');
+        function ouvrirPaiement(p) {
+            document.getElementById('pay-sub').textContent = "L'accès de l'équipe du poste « " + p.village + " » est coupé jusqu'à la confirmation du paiement.";
+            document.getElementById('pay-montant').textContent = (p.montant ? p.montant.toLocaleString('fr-FR') : '—') + ' FCFA';
+            document.getElementById('pay-mois').textContent = 'Abonnement mensuel' + (p.mois ? ' · ' + p.mois : '');
+            const w = document.getElementById('pay-wave');
+            if (p.wave_url) { w.href = p.wave_url; w.hidden = false; } else w.hidden = true;
+            payOverlay.classList.add('open');
+            setTimeout(() => (p.wave_url ? w : document.getElementById('pay-x')).focus(), 50);
+        }
+        function fermerPaiement() { payOverlay.classList.remove('open'); }
+        document.getElementById('pay-x').addEventListener('click', fermerPaiement);
+        payOverlay.addEventListener('click', (ev) => { if (ev.target === payOverlay) fermerPaiement(); });
+        document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && payOverlay.classList.contains('open')) fermerPaiement(); });
+        function afficherRefus(refus) {
+            showMessage(refus.msg, 'error', refus.sub);
+            if (!refus.paiement) return;
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'msg-pay'; b.textContent = 'Comment payer';
+            b.addEventListener('click', () => ouvrirPaiement(refus.paiement));
+            msgText.append(document.createElement('br'), b);
+            ouvrirPaiement(refus.paiement);
         }
         function afficherRefusMemorise() {
             try {
                 const m = sessionStorage.getItem('refusAcces'); if (!m) return;
                 sessionStorage.removeItem('refusAcces');
-                const o = JSON.parse(m); showMessage(o.msg, 'error', o.sub);
+                afficherRefus(JSON.parse(m));
             } catch (e) {}
         }
 
@@ -788,7 +851,7 @@ import { auth, db } from './firebase-config.js'; // db est maintenant la Realtim
                 else {
                     // Aucun accès : village ou compte suspendu ? On l'explique puis on ferme la session.
                     const refus = await expliquerRefus();
-                    if (refus) { await signOut(auth); localStorage.removeItem('savedRole'); sessionStorage.clear(); showMessage(refus.msg, 'error', refus.sub); }
+                    if (refus) { await signOut(auth); localStorage.removeItem('savedRole'); sessionStorage.clear(); afficherRefus(refus); }
                 }
             } catch (e) { /* réseau/permissions : on reste sur l'écran de connexion */ }
         });
@@ -872,7 +935,7 @@ import { auth, db } from './firebase-config.js'; // db est maintenant la Realtim
                 if (!roles.length) {
                     const refus = await expliquerRefus();
                     await signOut(auth);
-                    if (refus) showMessage(refus.msg, 'error', refus.sub);
+                    if (refus) afficherRefus(refus);
                     else showMessage('Ce compte est authentifié mais ne possède aucun accès configuré.', 'error', "Contactez l'administration.");
                     submitBtn.disabled = false;
                     submitBtn.innerHTML = '<span id="submit-btn-label">Se connecter</span>';

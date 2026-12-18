@@ -67,6 +67,7 @@ const STATIC_ASSETS = [
   '/domain-values.mjs',
   '/data-quality.js',
   '/village-client.js',
+  '/refus-acces.js',
   '/perf-monitor.js',
   '/accueil/supervision.html',
   '/access-panel.css',
