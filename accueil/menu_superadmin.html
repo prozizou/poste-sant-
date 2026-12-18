@@ -384,10 +384,10 @@ function aboBlock(v){
     b.append(el('div','Avez-vous reçu le paiement Wave de ce village ?','abo-q'));
     const row=el('div',undefined,'abo-row');
     const ok=el('button',paye?'✓ Payé':'✓ Oui, payé','btn green sm'+(paye?' choisi':''));ok.type='button';ok.disabled=paye;
-    const ko=el('button',refuse?'✕ Non payé':'✕ Non, impayé','btn abo-non sm'+(refuse?' choisi':''));ko.type='button';ko.disabled=refuse;
+    const ko=el('button',refuse?'✕ Non payé':'✕ Non, impayé','btn abo-non sm'+(refuse?' choisi':''));ko.type='button';ko.disabled=refuse&&coupe;
     ok.addEventListener('click',()=>{if(!confirm('Confirmer que « '+v.nom+' » a payé l’abonnement de '+nomMois(mois)+' ?'+(coupe?'\nL’accès du village sera rétabli.':'')))return;
         run(async()=>{const r=await api({action:'setSubscription',villageId:v.id,mois,paye:true});await load();if(r.reactive)toast('Accès du village rétabli.');},'Paiement confirmé.');});
-    ko.addEventListener('click',()=>{if(!confirm('Enregistrer « '+v.nom+' » comme NON payé pour '+nomMois(mois)+' ?'+(ABO.apres_limite?'\nLe délai du '+ABO.jour_limite+' est dépassé : l’accès sera coupé immédiatement.':'\nL’accès sera coupé automatiquement après le '+ABO.jour_limite+'.')))return;
+    ko.addEventListener('click',()=>{if(!confirm('Enregistrer « '+v.nom+' » comme NON payé pour '+nomMois(mois)+' ?'+'\nL’accès du village sera coupé immédiatement.'))return;
         run(async()=>{const r=await api({action:'setSubscription',villageId:v.id,mois,paye:false});await load();if(r.suspendu)toast('Accès du village coupé pour impayé.','err');},'Enregistré comme non payé.');});
     row.append(ok,ko);b.append(row);
     return b;
