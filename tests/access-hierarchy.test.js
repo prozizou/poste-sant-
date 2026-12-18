@@ -266,3 +266,27 @@ test('Transactions : un premier appel avec cache vide (null) ne donne plus « Vi
  assert.equal(db.state.db_users.cash.active,false);
  await assert.rejects(perform(db,authMock,owner,{action:'setSubscription',villageId:'inconnu',mois:moisCourant(),paye:true}),/introuvable/);
 });
+test('Coupure pour impayé : seul l’administrateur reçoit le motif et le lien Wave',async()=>{
+ const {statut}=require('../api/access-management.js').__test;
+ const db=mk({adm:{role:'admin',active:true,village_id:'diandioly'},cash:{role:'caissier',active:true,village_id:'diandioly'},tre:{role:'tresorier',active:true,village_id:'diandioly'}},
+   {diandioly:{nom:'Diandioly',active:true,expires_ts:Date.now()-1000}});
+ const authMock={verifyIdToken:async t=>({uid:t})};
+ const req=uid=>({headers:{authorization:'Bearer '+uid}});
+ const a=await statut(req('adm'),db,authMock);
+ assert.equal(a.statut,'village_expire');assert.equal(a.abonnement,true);assert.match(a.wave_url,/^https:\/\/pay\.wave\.com\//);assert.equal(a.montant,22220);
+ for(const uid of ['cash','tre']) assert.deepEqual(await statut(req(uid),db,authMock),{statut:'indisponible'});
+ // Suspension manuelle pour abonnement : même règle.
+ db.state.villages_registry.diandioly={nom:'Diandioly',active:false,suspension:{type:'abonnement',motif:'Impayé'}};
+ assert.equal((await statut(req('adm'),db,authMock)).wave_url!==undefined,true);
+ assert.deepEqual(await statut(req('cash'),db,authMock),{statut:'indisponible'});
+ // Suspension pour un autre motif : le motif reste visible de toute l'équipe.
+ db.state.villages_registry.diandioly={nom:'Diandioly',active:false,suspension:{type:'autre',motif:'Contrôle'}};
+ const c=await statut(req('cash'),db,authMock);assert.equal(c.statut,'village_suspendu');assert.equal(c.wave_url,undefined);
+});
+test('Le message de refus n’affiche le paiement qu’avec les informations du serveur',async()=>{
+ const {messageRefus}=await import('../refus-acces.js');
+ const i=messageRefus({statut:'indisponible'});assert.match(i.msg,/indisponible/);assert.equal(i.paiement,undefined);assert.doesNotMatch(i.sub,/Wave|pay/i);
+ const p=messageRefus({statut:'village_expire',village:'Diandioly',abonnement:true,montant:22220,mois:'2026-12',wave_url:'https://pay.wave.com/m/x'});
+ assert.equal(p.paiement.montant,22220);assert.equal(p.paiement.wave_url,'https://pay.wave.com/m/x');assert.match(p.paiement.mois,/décembre 2026/);
+ assert.equal(messageRefus({statut:'village_expire',abonnement:true,wave_url:'javascript:alert(1)'}).paiement.wave_url,'');
+});

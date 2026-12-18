@@ -4,7 +4,7 @@
 //  Cache limité aux ressources publiques explicitement autorisées.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION     = 'v91-coupure-immediate-20261218';
+const APP_VERSION     = 'v92-paiement-admin-20261218';
 const CACHE_STATIC    = `ps-diandioly-static-${APP_VERSION}`;
 const CACHE_FONTS     = `ps-diandioly-fonts-${APP_VERSION}`;
 
@@ -67,6 +67,7 @@ const STATIC_ASSETS = [
   '/domain-values.mjs',
   '/data-quality.js',
   '/village-client.js',
+  '/refus-acces.js',
   '/perf-monitor.js',
   '/accueil/supervision.html',
   '/access-panel.css',
