@@ -43,12 +43,14 @@
   } catch (e) { /* stockage bloqué : mesures conservées en mémoire */ }
 
   // Adresse sans données : origine courte + chemin + noms des paramètres.
+  // Un segment long n'est masqué que s'il contient un chiffre (identifiant) :
+  // « /api/pharmacie-operations » reste lisible.
   function cleanUrl(u) {
     try {
       const x = new URL(u, location.href);
       const host = x.origin === location.origin ? '' : x.hostname;
       const keys = [...x.searchParams.keys()].filter(k => k === 'scope' || k === 'action').map(k => k + '=' + cut(x.searchParams.get(k), 30));
-      return cut(host + x.pathname.replace(/\/[-_A-Za-z0-9]{20,}/g, '/:id'), 140) + (keys.length ? '?' + keys.join('&') : '');
+      return cut(host + x.pathname.replace(/\/[-_A-Za-z0-9]{20,}/g, seg => /\d/.test(seg) ? '/:id' : seg), 140) + (keys.length ? '?' + keys.join('&') : '');
     } catch (e) { return cut(u, 140); }
   }
 
