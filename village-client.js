@@ -173,19 +173,31 @@ onAuthStateChanged(auth, u => {
       const id = vs.val();
       if (!id) return;
       if (arreterMeta) { arreterMeta(); arreterMeta = null; }
-      arreterMeta = onValue(ref(db, `villages_registry/${id}/active`), () => {}, async () => {
-        arreterMeta = null; contexte = null;
+      let coupure = false;
+      const couper = async () => {
+        if (coupure) return; coupure = true;
+        if (arreterMeta) { const f = arreterMeta; arreterMeta = null; f(); }
+        contexte = null;
         try {
           const r = await fetch('/api/access-management?scope=statut', { headers: { Authorization: 'Bearer ' + await u.getIdToken() }, cache: 'no-store' });
           const d = await r.json();
           if (d?.statut === 'village_suspendu' && d.abonnement) sessionStorage.setItem('refusAcces', JSON.stringify({ msg: 'Accès coupé : abonnement du village « ' + d.village + ' » non payé.', sub: (d.motif ? d.motif + ' ' : '') + 'Paiement Wave : ' + d.wave_url }));
+          else if (d?.statut === 'village_expire') sessionStorage.setItem('refusAcces', JSON.stringify({ msg: 'Accès coupé : abonnement du village « ' + d.village + ' » non payé.', sub: 'Paiement Wave : ' + d.wave_url }));
           else if (d?.statut === 'village_suspendu') sessionStorage.setItem('refusAcces', JSON.stringify({ msg: 'Accès suspendu : le village « ' + d.village + ' » est bloqué.', sub: d.motif ? 'Motif : ' + d.motif : 'Contactez le super administrateur.' }));
         } catch (e) {}
         const msg = sessionStorage.getItem('refusAcces');
         localStorage.removeItem('savedRole'); sessionStorage.clear();
         if (msg) sessionStorage.setItem('refusAcces', msg);
         signOut(auth).finally(() => { if (location.pathname !== '/' && !location.pathname.endsWith('/index.html')) location.replace('/index.html'); });
-      });
+      };
+      // Village suspendu (active) OU échéance ramenée dans le passé (« Non payé »
+      // cliqué par le super administrateur) : coupure immédiate de la session.
+      const arretActif = onValue(ref(db, `villages_registry/${id}/active`), () => {}, couper);
+      const arretEcheance = onValue(ref(db, `villages_registry/${id}/expires_ts`), es => {
+        const ts = Number(es.val()) || 0;
+        if (ts > 0 && ts < Date.now()) couper(); else planifierExpiration(ts);
+      }, couper);
+      arreterMeta = () => { arretActif(); arretEcheance(); };
     }, () => {});
   }
 

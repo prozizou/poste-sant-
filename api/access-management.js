@@ -33,6 +33,7 @@ function ajouterMois(ts,mois){
 // Coupure AUTOMATIQUE : l'échéance d'accès (expires_ts, déjà appliquée par les règles RTDB,
 // l'API et le client) est fixée au 19 à 0 h. Un mois M validé payé ouvre l'accès jusqu'au
 // 18 du mois M+1 inclus ; sans paiement, l'accès tombe tout seul après le 18.
+// « Non payé » cliqué par le super administrateur coupe l'accès tout de suite.
 // Heure du Sénégal = UTC : les dates sont calculées en UTC.
 const ABONNEMENT=Object.freeze({
  montant:22220,
@@ -83,9 +84,12 @@ async function validerAbonnement(db,auth,actor,b){
    // Ancienne suspension manuelle pour impayé : levée avec le paiement.
    if(cur.active!==true&&cur.suspension?.type==='abonnement'){next.active=true;delete next.suspension;reactive=true;}
   } else if(courant){
-   // Non payé : l'accès s'arrête après le 18 du mois en cours (immédiatement si déjà passé).
-   next.expires_ts=echeance(mois,0);
-   coupe=next.expires_ts<=Date.now()&&!(avant>0&&avant<=Date.now());
+   // Non payé confirmé par le super administrateur : accès coupé IMMÉDIATEMENT,
+   // quelle que soit la date (« Oui, payé » le rétablit).
+   const maintenant=Date.now();
+   const dejaCoupe=avant>0&&avant<=maintenant;
+   next.expires_ts=dejaCoupe?avant:maintenant-1;
+   coupe=!dejaCoupe;
   }
   expires_ts=next.expires_ts??null;
   return next;

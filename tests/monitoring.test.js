@@ -143,3 +143,13 @@ test('Supervision : le script de mesure est chargé sur chaque page et mis en ca
   // Le nœud de supervision n'est jamais ouvert aux navigateurs.
   assert.ok(!JSON.parse(fs.readFileSync(path.join(root, 'database.rules.json'), 'utf8')).rules.monitoring);
 });
+
+test('Les noms d’API longs ne sont pas masqués comme des identifiants', () => {
+  const src = fs.readFileSync(path.join(root, 'perf-monitor.js'), 'utf8');
+  const m = /x\.pathname\.replace\((\/.*?\/g), seg => \/\\d\/\.test\(seg\) \? '\/:id' : seg\)/.exec(src);
+  assert.ok(m, 'masquage conditionnel absent');
+  const re = eval(m[1]);
+  const masquer = p => p.replace(re, seg => /\d/.test(seg) ? '/:id' : seg);
+  assert.equal(masquer('/api/pharmacie-operations'), '/api/pharmacie-operations');
+  assert.equal(masquer('/medicaments/diandioly/-Nx8Ab3kLm9QrStUvWxYz'), '/medicaments/diandioly/:id');
+});

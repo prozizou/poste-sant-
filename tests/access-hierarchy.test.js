@@ -220,7 +220,17 @@ test('Abonnement Wave : visibilité du 10 au 18, validation true/false par le su
  const rv=await perform(db,authMock,owner,{action:'setSubscription',villageId:'keur-moussa',mois,paye:true});
  assert.equal(rv.reactive,true);
  assert.equal((await identity(db,user('km'))).role,'caissier');
- // « Non, impayé » après le 18 : échéance ramenée au 19 du mois → accès coupé tout de suite.
+ // « Non payé » AVANT le 18 : accès coupé tout de suite, sans attendre l'échéance.
+ t.mock.timers.setTime(Date.parse(mois+'-10T09:00:00Z'));
+ db.state.villages_registry['keur-moussa'].expires_ts=echeance(mois,0);
+ const rk=await perform(db,authMock,owner,{action:'setSubscription',villageId:'keur-moussa',mois,paye:false});
+ assert.equal(rk.suspendu,true);
+ await assert.rejects(identity(db,user('km')),/expiré/i);
+ // « Oui, payé » ensuite : rétabli.
+ assert.equal((await perform(db,authMock,owner,{action:'setSubscription',villageId:'keur-moussa',mois,paye:true})).reactive,true);
+ assert.equal((await identity(db,user('km'))).role,'caissier');
+ t.mock.timers.setTime(Date.parse(mois+'-19T00:00:01Z'));
+ // « Non, impayé » après le 18 : accès coupé tout de suite.
  const rf=await perform(db,authMock,owner,{action:'setSubscription',villageId:'diandioly',mois,paye:false});
  assert.equal(rf.suspendu,true);
  await assert.rejects(identity(db,user('cash')),/expiré/i);
