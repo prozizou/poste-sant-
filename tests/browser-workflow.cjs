@@ -82,11 +82,11 @@ async function main(){
     try{await operationMetier('depense_creer',{categorie:'Matériel médical',libelle:'Achat',montant:1000,date_iso:date});}catch(e){return e.message;}
    },date);
    assert.match(message,/HTTP 500/);assert.doesNotMatch(message,/Unexpected token|FUNCTION_INVOCATION_FAILED/);
-   assert.equal(store.stats.commits,0);
+   assert.equal(store.stats.updates.length,0);
    const pendingId=await page.evaluate(()=>JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.startsWith('ps-command:')))).command.operationId);
    await page.getByRole('button',{name:'Vérifier la saisie précédente'}).click();
    await page.getByRole('button',{name:'Actualiser',exact:true}).waitFor();
-   assert.equal(store.stats.commits,1);assert.ok(store.state().business_operations[pendingId]);assert.equal(balance(store.state()),9000);
+   assert.equal(store.stats.updates.length,1);assert.ok(store.state().business_operations[pendingId]);assert.equal(balance(store.state()),9000);
    await context.close();tests++;console.log('PASS Chromium : erreur texte Vercel, message lisible et récupération avec la même commande');
   }
   // Simulate a committed operation whose HTTP response was lost.
@@ -105,7 +105,7 @@ async function main(){
    assert.match(changed,/Saisie modifiée/);assert.equal(Object.keys(store.state().db_depenses).length,1);
    await page.getByRole('button',{name:'Vérifier la saisie précédente'}).click();
    await page.getByRole('button',{name:'Actualiser',exact:true}).waitFor();
-   assert.equal(balance(store.state()),3000);assert.equal(store.stats.commits,1);
+   assert.equal(balance(store.state()),3000);assert.equal(store.stats.updates.length,1);
    assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('ps-command:')).length),0);
    await context.close();tests++;console.log('PASS Chromium : réponse perdue, formulaire modifié, récupération sans double débit');
   }
@@ -119,7 +119,7 @@ async function main(){
    assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('ps-command:')).length),1);
    await page.getByRole('button',{name:'Vérifier la saisie précédente'}).click();
    await page.getByRole('button',{name:'Actualiser',exact:true}).waitFor();
-   assert.equal(balance(store.state()),9000);assert.equal(store.stats.commits,1);
+   assert.equal(balance(store.state()),9000);assert.equal(store.stats.updates.length,1);
    await context.close();tests++;console.log('PASS Chromium : refus de session après une réponse perdue, identifiant conservé');
   }
   {
@@ -137,7 +137,7 @@ async function main(){
     return {first:first.key,replay:replay.key,deja:replay.deja,next:next.key};
    },date);
    assert.equal(result.first,result.replay);assert.equal(result.deja,true);assert.notEqual(result.next,result.first);
-   assert.equal(balance(store.state()),8000);assert.equal(store.stats.commits,2);
+   assert.equal(balance(store.state()),8000);assert.equal(store.stats.updates.length,2);
    await context.close();tests++;console.log('PASS Chromium : erreur après confirmation, reprise et nouvelle saisie identique explicite');
   }
   // Exercise actual application screens, with live local planner responses.
@@ -199,7 +199,7 @@ async function main(){
    assert.equal(await page.locator('#d-montant').inputValue(),'100.5');
    assert.equal(await page.locator('#d-montant').evaluate(el=>el.validity.customError),true);
    await page.locator('#dep-form').evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
-   assert.equal(store.stats.commits,0);
+   assert.equal(store.stats.updates.length,0);
    await page.locator('#d-montant').evaluate(el=>{el.value='1000';el.dispatchEvent(new Event('input',{bubbles:true}));});
    await page.locator('#d-date').evaluate((el,date)=>el.value=date,date);
    await page.locator('#dep-form').evaluate(el=>el.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
