@@ -42,7 +42,7 @@ test('Rejouer exactement une dépense ne la débite jamais deux fois',async()=>{
  const second=await executeBusiness(m.db,'depense_creer',{...command},user,'tresorier');
  assert.equal(first.key,second.key);assert.equal(second.deja,true);
  assert.equal(Object.keys(m.state().db_depenses).length,1);
- assert.equal(balance(m.state()),3000);assert.equal(m.stats.commits,1);
+ assert.equal(balance(m.state()),3000);assert.equal(m.stats.updates.length,1);
 });
 test('Un identifiant ne peut pas être réutilisé pour un autre panier ou patient',async()=>{
  const m=memory(fixture()),command=sale(1);
@@ -65,7 +65,7 @@ test('Deux dépenses simultanées ne peuvent dépasser le solde disponible',asyn
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
  assert.equal(results.find(r=>r.status==='rejected').reason.status,409);
  assert.equal(results.find(r=>r.status==='rejected').reason.notCommitted,true);
- assert.equal(balance(m.state()),3000);assert.ok(m.stats.retries>0);
+ assert.equal(balance(m.state()),3000);assert.equal(m.state().verrou_operations,undefined);
 });
 test('Deux ventes simultanées ne peuvent délivrer plus que le stock',async()=>{
  const m=memory(fixture());
@@ -73,8 +73,9 @@ test('Deux ventes simultanées ne peuvent délivrer plus que le stock',async()=>
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
  assert.equal(m.state().db_pharmacie_stock['med-001'].quantite,2);
  assert.equal(Object.keys(m.state().vente_medicaments).length,1);
- assert.ok(m.stats.retries>0);
- assert.ok(m.stats.paths.every(p=>p==='/')); // no expiring-lock protocol
+ assert.ok(m.stats.paths.length>=3); // la seconde a attendu le verrou
+ assert.ok(m.stats.paths.every(p=>p==='verrou_operations')); // plus de transaction sur tout le village
+ assert.equal(m.state().verrou_operations,undefined);
 });
 test('Un ajustement concurrent à une vente est recalculé ou refusé, jamais écrasé',async()=>{
  const m=memory(fixture());
@@ -93,7 +94,7 @@ test('Un ajustement concurrent à une vente est recalculé ou refusé, jamais é
 test('Une erreur de lot annule aussi les changements de stock et de journal',async()=>{
  const m=memory(fixture()),before=m.state();
  await assert.rejects(executeBusiness(m.db,'stock_modifier_lot',{operationId:randomUUID(),key:'med-001',lotId:'absent',date_peremption:'2099-02-30'},admin,'admin'),e=>e.status===422);
- assert.deepEqual(m.state(),before);assert.equal(m.stats.commits,0);
+ assert.deepEqual(m.state(),before);assert.equal(m.stats.updates.length,0);
 });
 test('Ticket et numéro d’attente sont attribués dans le même commit',async()=>{
  const m=memory({});
@@ -108,7 +109,7 @@ test('Les tarifs et les rôles sont contrôlés au serveur',async()=>{
  await assert.rejects(executeBusiness(m.db,'ticket_creer',{...ticket(),prix:1},user,'caissier'),e=>e.status===409);
  await assert.rejects(executeBusiness(m.db,'depense_creer',expense(),user,'caissier'),e=>e.status===403);
  await assert.rejects(executeBusiness(m.db,'stock_ajuster',{operationId:randomUUID(),key:'med-001',quantite:0,expectedQuantity:5,motif:'Test'},user,'caissier'),e=>e.status===403);
- assert.equal(m.stats.commits,0);
+ assert.equal(m.stats.updates.length,0);
 });
 test('Une annulation de recette ne peut consommer de l’argent déjà dépensé',async()=>{
  const m=memory(fixture());
@@ -126,20 +127,21 @@ test('La suppression de dépense conserve sa trace avec la mutation du solde',as
 test('Une valeur financière historique invalide bloque les écritures de caisse',async()=>{
  const state=fixture();state.ticket_dbase.income.prix='invalide';const m=memory(state);
  await assert.rejects(executeBusiness(m.db,'depense_creer',expense(100),user,'tresorier'),e=>e.status===409);
- assert.equal(m.stats.commits,0);
+ assert.equal(m.stats.updates.length,0);
 });
 test('Une ancienne commande sans empreinte n’est pas acceptée comme une nouvelle',async()=>{
  const c=sale(1),state=fixture();state.pharmacie_operations={[c.operationId]:{uid:user.uid,action:'encaisser'}};
  const m=memory(state);
  await assert.rejects(execute(m.db,'encaisser',c,user,'caissier'),e=>e.status===409);
- assert.equal(m.stats.commits,0);
+ assert.equal(m.stats.updates.length,0);
 });
 test('Chaque transaction reste dans son village',async()=>{
  const m=memory({villages:{alpha:fixture(),beta:fixture()}});
  await executeBusiness(scopedDatabase(m.db,'alpha'),'depense_creer',expense(100),user,'tresorier');
  assert.equal(m.state().villages.beta.db_depenses,undefined);
  assert.equal(balance(m.state().villages.alpha),9900);
- assert.deepEqual(m.stats.paths,['villages/alpha']);
+ assert.ok(m.stats.paths.every(p=>p==='villages/alpha/verrou_operations'));
+ assert.ok(m.stats.reads.every(p=>p.startsWith('villages/alpha/')));
 });
 test('L’archivage se base sur le stock courant et non sur la fiche ouverte',async()=>{
  const m=memory(fixture());
@@ -152,5 +154,5 @@ test('Un retrait de lot valide met à jour quantité, lot et journal ensemble',a
  const result=await executeBusiness(m.db,'stock_retirer_lot',{operationId:randomUUID(),key:'med-001',lotId:'lotA',motif:'Rappel de lot'},admin,'admin');
  assert.equal(result.apres,0);assert.equal(m.state().db_pharmacie_stock['med-001'].lots.lotA.retire,true);
  const log=Object.values(m.state().db_pharmacie_reappro)[0];assert.equal(log.quantite_ajoutee,-5);
- assert.equal(m.stats.commits,1);
+ assert.equal(m.stats.updates.length,1);
 });

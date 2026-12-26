@@ -1,8 +1,8 @@
 'use strict';
 // POST /api/pharmacie-operations — vente / annulation / restauration / modification.
 // Exige FIREBASE_SERVICE_ACCOUNT sur Vercel (même configuration que /api/notifier).
-// Une transaction du village valide ensemble vente, stock et commande.
-// Aucun verrou à bail : chaque conflit relance le calcul sur le dernier état.
+// Sous un verrou court du village, l'opération lit seulement la vente et les
+// produits concernés, puis écrit vente, stock et commande en une seule fois.
 const { atomicOperation } = require('./_atomic.js');
 const { applyUpdates } = require('./_atomic.js');
 const { syncExpiry } = require('./_business.js');
@@ -316,8 +316,20 @@ function planPharmacy(state, action, body, user, role, context) {
   if (action==='encaisser') plan.result.vente=next.vente_medicaments[plan.result.key];
   return plan;
 }
+// Ce que chaque opération doit lire : la vente visée et les seuls produits concernés.
+async function besoinsPharmacie(action, body, { lire }) {
+  const cles = liste => (Array.isArray(liste) ? liste : Object.values(liste || {})).map(l => l && typeof l === 'object' ? String(l.stock_key || '') : '');
+  const produits = keys => Promise.all([...new Set(keys)].filter(Boolean).map(k => lire('db_pharmacie_stock/' + k)));
+  const key = typeof body.key === 'string' ? body.key : '';
+  if (action === 'reappro') return lire('db_pharmacie_stock/' + key);
+  if (action === 'supprimer_ticket') return lire('ticket_dbase/' + key);
+  if (action === 'encaisser') return produits(cles(body.medicaments));
+  const vente = await lire('vente_medicaments/' + key);
+  if (!vente) return;
+  return produits([...cles(vente.medicaments), ...cles(vente.retour_detail), ...(action === 'modifier' ? cles(body.medicaments) : [])]);
+}
 async function execute(db, action, body, user, role) {
-  return atomicOperation(db, action, body, user, role, planPharmacy);
+  return atomicOperation(db, action, body, user, role, planPharmacy, besoinsPharmacie);
 }
 module.exports = async (req,res) => {
   privateResponse(res);
@@ -342,4 +354,4 @@ module.exports = async (req,res) => {
     return res.status(e.status || 500).json({ error:e.status ? e.message : 'Erreur serveur : opération non confirmée, réessayer avec le même identifiant.',not_committed:e.notCommitted===true });
   }
 };
-module.exports._testing = { getRows, applyStockDeltas, buildStockDeltas, qtyFromLots, positiveInteger, execute, planPharmacy };
+module.exports._testing = { getRows, applyStockDeltas, buildStockDeltas, qtyFromLots, positiveInteger, execute, planPharmacy, besoinsPharmacie };

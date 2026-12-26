@@ -172,5 +172,18 @@ function planBusiness(state, action, b, user, role, ctx) {
   updates['business_audit/'+ctx.nextKey()]={action,key:target,uid:user.uid,par:actor,ts:now,operation_id:ctx.id,avant:before,apres:after};
   return {updates,result,financial:!action.startsWith('stock_')};
 }
-function executeBusiness(db,action,body,user,role) { return atomicOperation(db,action,body,user,role,planBusiness); }
-module.exports={executeBusiness,planBusiness,TARIFS,lotAvailability,syncExpiry};
+// Ce que chaque opération doit lire (et rien d'autre) avant d'être planifiée.
+async function besoinsBusiness(action,b,{lire,lireJour,now}) {
+  const k=typeof b.key==='string'?b.key:'';
+  if (action==='ticket_creer') {
+    const ts=Number(b.date_heure_ts ?? now);
+    if (!Number.isSafeInteger(ts)) return;
+    const day=new Date(Math.min(ts,now)).toISOString().slice(0,10), debut=Date.parse(day+'T00:00:00.000Z');
+    // Compteur du jour + tickets du même jour (rattrapage des anciens numéros).
+    await Promise.all([lire('compteurs/attente_'+day),lireJour('ticket_dbase',debut,debut+86399999)]);
+  } else if (action.startsWith('ticket_')) await lire('ticket_dbase/'+k);
+  else if (action.startsWith('depense_') && action!=='depense_creer') await lire('db_depenses/'+k);
+  else if (action.startsWith('stock_') && action!=='stock_creer') await lire('db_pharmacie_stock/'+k);
+}
+function executeBusiness(db,action,body,user,role) { return atomicOperation(db,action,body,user,role,planBusiness,besoinsBusiness); }
+module.exports={executeBusiness,planBusiness,besoinsBusiness,TARIFS,lotAvailability,syncExpiry};
