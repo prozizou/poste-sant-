@@ -256,18 +256,24 @@ function buildPharmacyPlan(state, action, body, user, role, context) {
         const lines = lineItems(rows, stock, role, true, old);
         total = lines.reduce((acc,l) => acc + l.prix * l.qte, 0);
         money(total, 'Total');
-        verifyPayment(sale.argent_remis, total);
+        // Médicament oublié ajouté après coup : le patient donne un complément
+        // quand la somme remise au départ ne couvre plus le nouveau total.
+        const complement = body.complement == null || body.complement === '' ? 0 : money(Number(body.complement), 'Complément reçu');
+        const dejaRemis = Number.isFinite(Number(sale.argent_remis)) && sale.argent_remis !== '' && sale.argent_remis != null ? Number(sale.argent_remis) : Number(sale.total) || 0;
+        const remis = dejaRemis + complement;
+        verifyPayment(remis, total);
         applyStockDeltas(stock, buildStockDeltas(old, lines), updates);
         const history = Array.isArray(sale.modifications) ? sale.modifications : Object.values(sale.modifications || {});
         updates[`vente_medicaments/${key}/medicaments`] = lines;
         updates[`vente_medicaments/${key}/total`] = total;
-        updates[`vente_medicaments/${key}/monnaie_rendue`] = Number(sale.argent_remis) - total;
+        if (complement) updates[`vente_medicaments/${key}/argent_remis`] = remis;
+        updates[`vente_medicaments/${key}/monnaie_rendue`] = remis - total;
         updates[`vente_medicaments/${key}/modifie_ts`] = context.now;
         updates[`vente_medicaments/${key}/modifie_par`] = user.email || '';
         updates[`vente_medicaments/${key}/modifications`] = [...history, {
           ts:context.now, par:user.email || '', motif: String(body.motif || '').slice(0,200),
           obs:String(body.obs || '').slice(0,1000), avant:old, apres:lines,
-          avant_total:Number(sale.total), apres_total:total
+          avant_total:Number(sale.total), apres_total:total, ...(complement ? { complement } : {})
         }];
         if (body.date_heure_ts != null) {
           if (role !== 'admin') err(403, 'Date historique modifiable uniquement par admin.');

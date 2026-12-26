@@ -1532,6 +1532,8 @@ window.ouvrirModalModifMed = function(key) {
     document.getElementById('modif-med-search').value = '';
     document.getElementById('modif-motif').value = "Médicament oublié à l'ajout";
     document.getElementById('modif-obs').value = '';
+    const champComplement = document.getElementById('modif-complement');
+    if (champComplement) champComplement.value = '';
     const identifie = x.num_attente && x.num_attente !== '—';
     modifConfirmCode = identifie ? x.num_attente : (x.patient_nom || '');
     document.getElementById('modif-confirm-code').value = '';
@@ -1668,7 +1670,27 @@ function updateModifTotal() {
     } else {
         diffRow.style.display = 'none';
     }
+    majComplementModif();
 }
+
+// Somme que la vente doit encore recevoir : nouveau total moins l'argent déjà remis.
+function complementRequis() {
+    const total = modifPanier.reduce((s, p) => s + p.prix * p.qte, 0);
+    return Math.max(0, total - (Number(modifVente?.argent_remis) || Number(modifVente?.total) || 0));
+}
+window.majComplementModif = function() {
+    const wrap = document.getElementById('modif-complement-wrap');
+    if (!wrap) return;
+    const besoin = complementRequis();
+    wrap.style.display = besoin > 0 ? '' : 'none';
+    if (!besoin) { document.getElementById('modif-complement').value = ''; return; }
+    const recu = Math.floor(Number(document.getElementById('modif-complement').value) || 0);
+    const aide = document.getElementById('modif-complement-aide');
+    aide.textContent = recu >= besoin
+        ? `Monnaie à rendre : ${fmt(recu - besoin)} FCFA`
+        : `Le patient doit donner au moins ${fmt(besoin)} FCFA de plus.`;
+    aide.style.color = recu >= besoin ? 'var(--accent-dark, #0a7f57)' : 'var(--muted)';
+};
 
 window.confirmerModifMed = async function() {
     if (!modifVente) return;
@@ -1723,6 +1745,14 @@ window.confirmerModifMed = async function() {
         return;
     }
 
+    const besoin = complementRequis();
+    const complement = besoin > 0 ? Math.floor(Number(document.getElementById('modif-complement').value) || 0) : 0;
+    if (besoin > 0 && complement < besoin) {
+        toast(`Saisissez la somme complémentaire reçue (au moins ${fmt(besoin)} FCFA).`, 'err');
+        document.getElementById('modif-complement').focus();
+        return;
+    }
+
     btn.disabled = true; document.getElementById('modif-confirm-btn-label').textContent = 'Enregistrement…';
 
     try {
@@ -1731,7 +1761,7 @@ window.confirmerModifMed = async function() {
         await operationPharmacie('modifier', {
             key: modifVente._key, medicaments: modifPanier.map(l => ({
                 stock_key: l.stock_key, qte: l.qte, prix: l.prix
-            })), motif, obs
+            })), motif, obs, ...(complement ? { complement } : {})
         }, operationId);
         modifVente._operationModifId = null;
         notifierAdmin({

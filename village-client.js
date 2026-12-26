@@ -131,8 +131,12 @@ function surveillerPerformances(u) {
   if (connexionSuivie) return;
   connexionSuivie = true;
   let dejaConnecte = false;
+  // Page de connexion : l'attente commence à la connexion du compte, pas à
+  // l'ouverture de la page (sinon le temps de saisie du code est compté).
+  const pageConnexion = location.pathname === '/' || location.pathname.endsWith('/index.html');
+  const debut = pageConnexion ? performance.now() : 0;
   onValue(ref(db, '.info/connected'), s => {
-    if (s.val() === true) { if (!dejaConnecte) window.__psMon.metric('fbc', performance.now()); dejaConnecte = true; }
+    if (s.val() === true) { if (!dejaConnecte) window.__psMon.metric('fbc', Math.round(performance.now() - debut)); dejaConnecte = true; }
     else if (dejaConnecte) window.__psMon.increment('fbd');
   }, () => {});
 }
