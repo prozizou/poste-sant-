@@ -105,13 +105,17 @@ export function villageRef(database, chemin) {
 function afficherVillage() {
   if (typeof document === 'undefined' || !villageActuel()) return;
   const render = () => {
-    if (document.getElementById('village-identite')) return;
-    const node = document.createElement('div');
-    node.id = 'village-identite';
-    node.setAttribute('role', 'status');
-    node.style.cssText = 'position:relative;z-index:50;padding:7px 14px;background:#eef5fb;color:#15416c;border-bottom:1px solid #bdd5e9;font:600 12px/1.5 system-ui;text-align:center';
-    node.textContent = `Poste de santé — ${contexte.nom}`;
-    document.body.prepend(node);
+    // Bandeau sans décalage de la page : village-bandeau.js (chargé dans <head>)
+    // l'affiche déjà au premier rendu ; ici on confirme ou on corrige le nom.
+    if (window.__psVillage) { window.__psVillage.afficher(contexte.nom); }
+    else if (!document.getElementById('village-identite')) {
+      const node = document.createElement('div');
+      node.id = 'village-identite';
+      node.setAttribute('role', 'status');
+      node.style.cssText = 'position:relative;z-index:50;padding:7px 14px;background:#eef5fb;color:#15416c;border-bottom:1px solid #bdd5e9;font:600 12px/1.5 system-ui;text-align:center';
+      node.textContent = `Poste de santé — ${contexte.nom}`;
+      document.body.prepend(node);
+    }
     document.title = document.title.replace(/Poste de Santé de Diandioly/gi, `Poste de santé de ${contexte.nom}`);
   };
   if (document.body) render(); else document.addEventListener('DOMContentLoaded', render, { once:true });
@@ -204,7 +208,7 @@ onAuthStateChanged(auth, u => {
     }, () => {});
   }
 
-  if (!u) { if (jetonTimer) { clearInterval(jetonTimer); jetonTimer = null; } window.__psMon?.token(''); }
+  if (!u) { if (jetonTimer) { clearInterval(jetonTimer); jetonTimer = null; } window.__psMon?.token(''); try { localStorage.removeItem('psVillageNom'); } catch (e) {} window.__psVillage?.oublier(); }
   if (!u || (contexte && contexte.uid !== u.uid)) {
     contexte = null;
     sessionStorage.removeItem('villageId');

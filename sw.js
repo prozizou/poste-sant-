@@ -4,7 +4,7 @@
 //  Cache limité aux ressources publiques explicitement autorisées.
 // ═══════════════════════════════════════════════════════════════════════
 
-const APP_VERSION     = 'v93-complement-modif-20261226';
+const APP_VERSION     = 'v94-affichage-stable-20261226';
 const CACHE_STATIC    = `ps-diandioly-static-${APP_VERSION}`;
 const CACHE_FONTS     = `ps-diandioly-fonts-${APP_VERSION}`;
 
@@ -68,6 +68,7 @@ const STATIC_ASSETS = [
   '/data-quality.js',
   '/village-client.js',
   '/refus-acces.js',
+  '/village-bandeau.js',
   '/perf-monitor.js',
   '/accueil/supervision.html',
   '/access-panel.css',
