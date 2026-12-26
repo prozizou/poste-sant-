@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <script src="/perf-monitor.js"></script>
+    <script src="/village-bandeau.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="manifest" href="../manifest.json">
     <meta name="theme-color" content="#1a3a5c">
@@ -83,6 +84,9 @@
         .al.crit{background:var(--danger-bg);border-color:var(--danger-line);} .al.crit .al-n{color:var(--danger);}
         .al.high{background:var(--soon-bg);border-color:var(--soon-line);} .al.high .al-n{color:var(--soon);}
         .al.warn{background:var(--warn-bg);border-color:var(--warn-line);} .al.warn .al-n{color:var(--warn);}
+        .al.sq{background:var(--line);border-color:var(--line);opacity:.45;}
+        @media(prefers-reduced-motion:no-preference){.al.sq{animation:alSq 1.2s ease-in-out infinite alternate;}}
+        @keyframes alSq{from{opacity:.3}to{opacity:.6}}
 
         /* ── ONGLETS (segmented) ── */
         .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px;margin-bottom:10px;position:sticky;top:calc(48px + var(--safe-top));z-index:100;}
@@ -346,6 +350,20 @@
 
     <!-- ═══ ALERTES PRIORITAIRES ═══ -->
     <section class="alerts" id="alerts"></section>
+    <script>
+    // Réserve la place des alertes pendant le chargement (autant de lignes qu'à la
+    // dernière visite) : la liste ne « saute » plus quand les données arrivent.
+    (function () {
+        var n = 0; try { n = Math.min(4, Math.max(0, parseInt(localStorage.getItem('psStockNbAlertes'), 10) || 0)); } catch (e) {}
+        var h = '';
+        for (var i = 0; i < n; i++) h += '<button type="button" class="al sq" disabled tabindex="-1" aria-hidden="true"><span class="al-n num">\u00a0</span><span class="al-t">\u00a0<small>\u00a0</small></span><span class="al-m num">\u00a0<small>\u00a0</small></span><span class="icon"></span></button>';
+        var bloc = document.getElementById('alerts');
+        bloc.innerHTML = h;
+        // Hauteur exacte de la dernière visite (le texte tient sur 1 ou 2 lignes selon l'écran).
+        try { var hauteur = parseInt(localStorage.getItem('psStockHAlertes'), 10); var larg = parseInt(localStorage.getItem('psStockLAlertes'), 10);
+              if (n && hauteur > 0 && larg === window.innerWidth) bloc.style.minHeight = hauteur + 'px'; } catch (e) {}
+    })();
+    </script>
 
     <!-- ═══ ONGLETS ═══ -->
     <nav class="seg" id="tabs">
@@ -893,6 +911,13 @@ function rendreKPI() {
         <button type="button" class="al ${a.c}" data-filtre="${a.f}">
             <span class="al-n num">${a.n}</span><span class="al-t">${esc(a.t)}<small>${esc(a.s)}</small></span><span class="al-m num">${fcfa(a.m)}<small>${esc(a.ml)}</small></span>${I.chev}
         </button>`).join('');
+    const blocAlertes = document.getElementById('alerts');
+    blocAlertes.style.minHeight = '';
+    try {
+        localStorage.setItem('psStockNbAlertes', String(al.length));
+        localStorage.setItem('psStockHAlertes', String(Math.round(blocAlertes.getBoundingClientRect().height)));
+        localStorage.setItem('psStockLAlertes', String(window.innerWidth));
+    } catch (e) {}
 }
 document.getElementById('alerts').addEventListener('click', (e) => {
     const b = e.target.closest('[data-filtre]'); if (!b) return;

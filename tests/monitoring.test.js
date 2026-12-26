@@ -153,3 +153,11 @@ test('Les noms d’API longs ne sont pas masqués comme des identifiants', () =>
   assert.equal(masquer('/api/pharmacie-operations'), '/api/pharmacie-operations');
   assert.equal(masquer('/medicaments/diandioly/-Nx8Ab3kLm9QrStUvWxYz'), '/medicaments/diandioly/:id');
 });
+
+test('Le bandeau du village est réservé dès le premier rendu sur les pages des villages', () => {
+  const pages = ['accueil/equipe.html','accueil/menu_admin.html','accueil/menu_caissier.html','accueil/menu_icp.html','accueil/menu_tresorier.html','annulation/annulation.html','approvisionnement/stock.html','facturation/facturation.html','planif_rapport/depenses.html','planif_rapport/rapports.html'];
+  for (const p of pages) assert.match(fs.readFileSync(path.join(root, p), 'utf8'), /<script src="\/perf-monitor\.js"><\/script>\s*<script src="\/village-bandeau\.js"><\/script>/, p);
+  for (const p of ['index.html','accueil/menu_superadmin.html','accueil/supervision.html']) assert.doesNotMatch(fs.readFileSync(path.join(root, p), 'utf8'), /village-bandeau/, p);
+  assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /'\/village-bandeau\.js'/);
+  assert.match(fs.readFileSync(path.join(root, 'village-client.js'), 'utf8'), /localStorage\.removeItem\('psVillageNom'\)/);
+});
