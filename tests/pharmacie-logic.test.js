@@ -75,3 +75,24 @@ test('Des lignes nulles ou primitives renvoient une erreur métier explicite', (
   for(const line of [null,1,'medicament',[]])
     assert.throws(()=>logic.getRows([line]),e=>e.status===422);
 });
+test('Modification : un médicament ajouté après coup exige un complément si la somme remise ne suffit plus', async () => {
+  await require('../api/_domain-values.js').loadDomainValues();
+  const state = () => ({
+    db_pharmacie_stock: { 'med-001': med(10) },
+    vente_medicaments: { vente0001: { medicaments: [{ stock_key: 'med-001', nom: 'Antibiotique', prix: 200, qte: 1 }], total: 200, argent_remis: 200, monnaie_rendue: 0 } }
+  });
+  const ctx = { now: Date.now(), id: 'op', nextKey: () => 'k' + Math.random().toString(36).slice(2) };
+  const user = { uid: 'c1', email: 'caisse@example.test' };
+  const body = extra => ({ key: 'vente0001', medicaments: [{ stock_key: 'med-001', qte: 2, prix: 200 }], motif: 'Médicament oublié', ...extra });
+  assert.throws(() => logic.planPharmacy(state(), 'modifier', body({}), user, 'caissier', ctx), /Montant remis insuffisant/);
+  assert.throws(() => logic.planPharmacy(state(), 'modifier', body({ complement: 100 }), user, 'caissier', ctx), /Montant remis insuffisant/);
+  assert.throws(() => logic.planPharmacy(state(), 'modifier', body({ complement: -50 }), user, 'caissier', ctx));
+  const plan = logic.planPharmacy(state(), 'modifier', body({ complement: 500 }), user, 'caissier', ctx);
+  assert.equal(plan.updates['vente_medicaments/vente0001/total'], 400);
+  assert.equal(plan.updates['vente_medicaments/vente0001/argent_remis'], 700);
+  assert.equal(plan.updates['vente_medicaments/vente0001/monnaie_rendue'], 300);
+  assert.equal(plan.updates['vente_medicaments/vente0001/modifications'].at(-1).complement, 500);
+  // Sans hausse du total, aucun complément n'est demandé et la somme remise reste la même.
+  const sansHausse = logic.planPharmacy(state(), 'modifier', { key: 'vente0001', medicaments: [{ stock_key: 'med-001', qte: 1, prix: 200 }], motif: 'x' }, user, 'caissier', ctx);
+  assert.equal(sansHausse.updates['vente_medicaments/vente0001/argent_remis'], undefined);
+});

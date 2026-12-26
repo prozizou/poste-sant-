@@ -632,6 +632,13 @@
                 </div>
             </div>
 
+            <!-- Complément : le patient paie le médicament ajouté (la somme remise au départ ne suffit plus). -->
+            <div class="fg" id="modif-complement-wrap" style="display:none;">
+                <label for="modif-complement">Somme complémentaire reçue <span class="req">*</span></label>
+                <input type="number" id="modif-complement" class="fc" min="0" step="1" inputmode="numeric" placeholder="0" oninput="majComplementModif()">
+                <small id="modif-complement-aide" style="display:block;margin-top:5px;font-size:.78rem;color:var(--muted);"></small>
+            </div>
+
             <div class="fg">
                 <label>Motif de la modification <span class="req">*</span></label>
                 <select id="modif-motif" class="fc">
