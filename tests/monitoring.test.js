@@ -161,3 +161,18 @@ test('Le bandeau du village est réservé dès le premier rendu sur les pages de
   assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /'\/village-bandeau\.js'/);
   assert.match(fs.readFileSync(path.join(root, 'village-client.js'), 'utf8'), /localStorage\.removeItem\('psVillageNom'\)/);
 });
+
+test('La page Rapports réserve la place de ses chiffres pendant le chargement', () => {
+  const html = fs.readFileSync(path.join(root, 'planif_rapport/rapports.html'), 'utf8');
+  assert.match(html, /<script src="\/reserve-hauteur\.js"><\/script>/);
+  assert.match(html, /psReserve\('rapports'/);
+  assert.match(html, /place\.liberer\(\)/);
+  assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /'\/reserve-hauteur\.js'/);
+  const vm = require('node:vm'), store = {}, els = [{ style: {}, getBoundingClientRect: () => ({ height: 129.875 }) }];
+  const ctx = { window: { innerWidth: 392 }, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, document: { querySelectorAll: () => els } };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'reserve-hauteur.js'), 'utf8'), ctx);
+  ctx.window.psReserve('t', '.x').liberer();
+  els[0].style = {};
+  ctx.window.psReserve('t', '.x');
+  assert.equal(els[0].style.minHeight, '129.88px');
+});

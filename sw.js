@@ -69,6 +69,7 @@ const STATIC_ASSETS = [
   '/village-client.js',
   '/refus-acces.js',
   '/village-bandeau.js',
+  '/reserve-hauteur.js',
   '/perf-monitor.js',
   '/accueil/supervision.html',
   '/access-panel.css',
