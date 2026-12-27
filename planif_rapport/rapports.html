@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <script src="/perf-monitor.js"></script>
     <script src="/village-bandeau.js"></script>
+    <script src="/reserve-hauteur.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="manifest" href="../manifest.json">
     <meta name="theme-color" content="#1a3a5c">
@@ -117,6 +118,7 @@
         .perf-banner.bad .pb-dot{background:var(--danger);}
         .perf-banner.flat{background:var(--primary-bg);border-color:#c7d6e5;color:var(--primary);}
         .perf-banner.flat .pb-dot{background:var(--primary);}
+        .perf-banner:empty{border-color:transparent;background:var(--primary-bg);opacity:.5;}
 
         /* ── PANEL ── */
         .panel{background:var(--card-bg);border:1px solid var(--border);border-radius:14px;padding:13px 14px;box-shadow:0 1px 4px rgba(0,0,0,.03);}
@@ -491,6 +493,10 @@
         </div>
     </section>
 
+    <script>
+    // Place des chiffres, du bandeau, des points d'attention et des graphiques.
+    window.__psPlaceRapports = window.psReserve && psReserve('rapports', 'main.page > section, main.page .kpi-card, #perf-banner, #attn-list, #evo-chart');
+    </script>
 </main>
 
 <!-- ═══ FENÊTRE DE MODIFICATION (contenu injecté selon le type) ═══ -->
@@ -1469,6 +1475,8 @@ function editerStock(key) {
 function render() {
     if (!checkDataQuality([...allTickets,...allVentes,...allDepenses])) return;
     if (!(loadedT && loadedV && loadedD && loadedS)) return;
+    // Après ce premier affichage complet : retire la réserve et note les hauteurs.
+    if (window.__psPlaceRapports) { const place = window.__psPlaceRapports; window.__psPlaceRapports = null; setTimeout(() => place.liberer(), 0); }
 
     const { debut, fin } = bornesPeriode();
     const tk = filtrePeriode(allTickets);
