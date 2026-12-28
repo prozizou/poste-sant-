@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <script src="/perf-monitor.js"></script>
+    <script src="/reserve-hauteur.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Supervision du site – Poste de santé</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,7 +32,7 @@
         .periods{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center;}
         .periods button{border:1.5px solid var(--border);background:var(--card);color:var(--text);border-radius:20px;padding:6px 14px;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;}
         .periods button.on{background:var(--primary);border-color:var(--primary);color:#fff;}
-        .periods .meta{margin-left:auto;font-size:.72rem;color:var(--muted);}
+        .periods .meta{margin-left:auto;font-size:.72rem;color:var(--muted);flex-basis:100%;text-align:right;min-height:1.4em;line-height:1.4em;}
         .vsel{width:100%;margin-bottom:10px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;font:inherit;font-size:.88rem;font-weight:700;color:var(--primary);background:var(--card);}
 
         .sec{margin-bottom:22px;}
@@ -133,6 +134,13 @@
     </div>
 
     <div id="content"><div class="state">Chargement des mesures…</div></div>
+    <script>
+    // Place du rapport réservée pendant le chargement : les sections Export et
+    // Diagnostic ne sont plus poussées vers le bas quand les mesures arrivent.
+    window.__psPlaceSupervision = window.psReserve && psReserve('supervision', '#content');
+    // Première visite sur cet écran : le rapport occupe toujours plus d'un écran.
+    if (!document.getElementById('content').style.minHeight) document.getElementById('content').style.minHeight = '100vh';
+    </script>
 
     <section class="sec">
         <div class="sec-t">Données</div>
@@ -227,6 +235,8 @@ async function api(query, method = 'GET') {
 
 async function charger() {
     const box = document.getElementById('content');
+    // Rechargement (période, village) : garde la hauteur actuelle pendant l'attente.
+    if (!window.__psPlaceSupervision && box.offsetHeight) box.style.minHeight = box.offsetHeight + 'px';
     box.innerHTML = '<div class="state">Chargement des mesures…</div>';
     dernier = null; document.getElementById('export-btn').disabled = true;
     try {
@@ -238,6 +248,10 @@ async function charger() {
     } catch (e) {
         box.innerHTML = `<div class="state err">Impossible de charger les mesures : ${esc(e.message)}</div>`;
     }
+    // Hauteur retenue seulement quand le rapport s'affiche (pas sur une erreur).
+    const place = window.__psPlaceSupervision; window.__psPlaceSupervision = null;
+    if (place && dernier) place.liberer();
+    box.style.minHeight = '';
 }
 
 function analyser(brut) {

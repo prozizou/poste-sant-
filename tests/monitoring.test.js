@@ -176,3 +176,10 @@ test('La page Rapports réserve la place de ses chiffres pendant le chargement',
   ctx.window.psReserve('t', '.x');
   assert.equal(els[0].style.minHeight, '129.88px');
 });
+
+test('La Supervision réserve la place du rapport pendant le chargement', () => {
+  const html = fs.readFileSync(path.join(root, 'accueil/supervision.html'), 'utf8');
+  assert.match(html, /<script src="\/reserve-hauteur\.js"><\/script>/);
+  assert.match(html, /psReserve\('supervision', '#content'\)/);
+  assert.match(html, /if \(place && dernier\) place\.liberer\(\);/);
+});
