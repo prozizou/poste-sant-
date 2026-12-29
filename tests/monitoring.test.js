@@ -183,3 +183,11 @@ test('La Supervision réserve la place du rapport pendant le chargement', () => 
   assert.match(html, /psReserve\('supervision', '#content'\)/);
   assert.match(html, /if \(place && dernier\) place\.liberer\(\);/);
 });
+
+test('La supervision garde l’élément en cause d’une réaction lente ou d’un saut, sans texte affiché', () => {
+  const mon = fs.readFileSync(path.join(root, 'perf-monitor.js'), 'utf8');
+  assert.match(mon, /inpc: v\.inpc \|\| '', clsc: v\.clsc \|\| ''/);
+  assert.doesNotMatch(mon.slice(mon.indexOf('function cible'), mon.indexOf('let clsMax')), /textContent|innerText|value/);
+  assert.match(fs.readFileSync(path.join(root, 'api/monitoring.js'), 'utf8'), /inpc: str\(e\.inpc, 80\), clsc: str\(e\.clsc, 80\)/);
+  assert.match(fs.readFileSync(path.join(root, 'accueil/supervision.html'), 'utf8'), /reaction_lente_sur/);
+});

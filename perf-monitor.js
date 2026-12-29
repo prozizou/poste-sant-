@@ -126,8 +126,29 @@
   }
   observe('paint', e => { if (e.name === 'first-contentful-paint') v.fcp = e.startTime; });
   observe('largest-contentful-paint', e => { v.lcp = e.startTime; });
-  observe('layout-shift', e => { if (!e.hadRecentInput) v.cls += e.value; });
-  observe('event', e => { if (e.interactionId) v.inp = Math.max(v.inp, e.duration); }, { durationThreshold: 40 });
+  // Élément en cause (balise, id ou classes ; jamais le texte affiché), pour savoir
+  // quel bouton répond lentement et quel bloc fait « sauter » la page.
+  function cible(n) {
+    if (!n || n.nodeType !== 1) return '';
+    let s = n.tagName.toLowerCase();
+    if (n.id) s += '#' + n.id;
+    else {
+      if (typeof n.className === 'string' && n.className.trim()) s += '.' + n.className.trim().split(/\s+/).slice(0, 2).join('.');
+      const p = n.parentElement && n.parentElement.closest && n.parentElement.closest('[id]');
+      if (p) s = '#' + p.id + ' ' + s;
+    }
+    return cut(s.replace(/[-_A-Za-z0-9]{16,}/g, x => /\d/.test(x) ? ':id' : x), 80);
+  }
+  let clsMax = 0;
+  observe('layout-shift', e => {
+    if (e.hadRecentInput) return;
+    v.cls += e.value;
+    if (e.value > clsMax) { clsMax = e.value; const src = (e.sources || []).find(x => x.node && x.node.nodeType === 1); v.clsc = src ? cible(src.node) : ''; }
+  });
+  observe('event', e => {
+    if (!e.interactionId || e.duration <= v.inp) return;
+    v.inp = e.duration; v.inpc = cut(e.name + ' ' + cible(e.target), 80);
+  }, { durationThreshold: 40 });
   observe('longtask', e => { v.lt++; v.ltms += e.duration; v.ltmax = Math.max(v.ltmax, e.duration); });
   window.addEventListener('offline', () => { v.off++; });
 
@@ -179,6 +200,7 @@
       k: 'page',
       nav: cut(nav.type || 'navigate', 12),
       ttfb: r0(nav.responseStart), fcp: r0(v.fcp), lcp: r0(v.lcp), cls: Math.round(v.cls * 1000) / 1000, inp: r0(v.inp),
+      inpc: v.inpc || '', clsc: v.clsc || '',
       dcl: r0(nav.domContentLoadedEventEnd), load: r0(nav.loadEventEnd),
       sw: nav.workerStart > 0 ? 1 : 0, nc: nav.transferSize === 0 && nav.decodedBodySize > 0 ? 1 : 0,
       kb: r0(kb), nres: res.length, cres: cached, third: hosts.size,
