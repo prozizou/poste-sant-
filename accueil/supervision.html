@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <script src="/perf-monitor.js"></script>
+    <script src="/reserve-hauteur.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Supervision du site – Poste de santé</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,7 +32,7 @@
         .periods{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;align-items:center;}
         .periods button{border:1.5px solid var(--border);background:var(--card);color:var(--text);border-radius:20px;padding:6px 14px;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;}
         .periods button.on{background:var(--primary);border-color:var(--primary);color:#fff;}
-        .periods .meta{margin-left:auto;font-size:.72rem;color:var(--muted);}
+        .periods .meta{margin-left:auto;font-size:.72rem;color:var(--muted);flex-basis:100%;text-align:right;min-height:1.4em;line-height:1.4em;}
         .vsel{width:100%;margin-bottom:10px;padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;font:inherit;font-size:.88rem;font-weight:700;color:var(--primary);background:var(--card);}
 
         .sec{margin-bottom:22px;}
@@ -133,6 +134,13 @@
     </div>
 
     <div id="content"><div class="state">Chargement des mesures…</div></div>
+    <script>
+    // Place du rapport réservée pendant le chargement : les sections Export et
+    // Diagnostic ne sont plus poussées vers le bas quand les mesures arrivent.
+    window.__psPlaceSupervision = window.psReserve && psReserve('supervision', '#content');
+    // Première visite sur cet écran : le rapport occupe toujours plus d'un écran.
+    if (!document.getElementById('content').style.minHeight) document.getElementById('content').style.minHeight = '100vh';
+    </script>
 
     <section class="sec">
         <div class="sec-t">Données</div>
@@ -227,6 +235,8 @@ async function api(query, method = 'GET') {
 
 async function charger() {
     const box = document.getElementById('content');
+    // Rechargement (période, village) : garde la hauteur actuelle pendant l'attente.
+    if (!window.__psPlaceSupervision && box.offsetHeight) box.style.minHeight = box.offsetHeight + 'px';
     box.innerHTML = '<div class="state">Chargement des mesures…</div>';
     dernier = null; document.getElementById('export-btn').disabled = true;
     try {
@@ -238,6 +248,10 @@ async function charger() {
     } catch (e) {
         box.innerHTML = `<div class="state err">Impossible de charger les mesures : ${esc(e.message)}</div>`;
     }
+    // Hauteur retenue seulement quand le rapport s'affiche (pas sur une erreur).
+    const place = window.__psPlaceSupervision; window.__psPlaceSupervision = null;
+    if (place && dernier) place.liberer();
+    box.style.minHeight = '';
 }
 
 function analyser(brut) {
@@ -276,9 +290,12 @@ function analyser(brut) {
     pages.forEach(e => { (pp[e.p] ||= []).push(e); });
     const errParPage = {};
     errs.forEach(e => { errParPage[e.p] = (errParPage[e.p] || 0) + 1; });
+    const pire = (l, champ) => { const n = {}; l.forEach(e => { if (e[champ]) n[e[champ]] = (n[e[champ]] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || ''; };
     A.parPage = Object.entries(pp).map(([p, l]) => ({
         p, n: l.length, lcp: p75(col(l, 'lcp')), load: p75(col(l, 'load')), inp: p75(col(l, 'inp')),
         kb: p75(col(l, 'kb')), fb: p75(col(l, 'fbc')), err: errParPage[p] || 0,
+        // Élément le plus souvent en cause dans les visites lentes (réaction, saut).
+        inpc: pire(l.filter(e => e.inp > SEUILS.inp[0]), 'inpc'), clsc: pire(l.filter(e => e.cls > SEUILS.cls[0]), 'clsc'),
     })).sort((a, b) => b.lcp - a.lcp);
 
     // Erreurs groupées
@@ -465,7 +482,7 @@ function rendre(A) {
         <div class="sec-s">Des plus lentes aux plus rapides (75e centile).</div>
         <div class="card rows">${A.parPage.length ? A.parPage.map(p => `
             <div class="row"><span class="n">${esc(nomPage(p.p))}</span><span class="r num"><span class="pill ${niveau('lcp', p.lcp)}">${p.lcp ? sec(p.lcp) : '—'}</span></span>
-            <span class="d">${fmt(p.n)} visite${p.n > 1 ? 's' : ''} · chargement complet ${p.load ? sec(p.load) : '—'} · réaction ${p.inp ? sec(p.inp) : '—'} · ${p.kb ? kb(p.kb) : '—'} · Firebase ${p.fb ? sec(p.fb) : '—'}${p.err ? ` · <b style="color:var(--bad)">${fmt(p.err)} erreur${p.err > 1 ? 's' : ''}</b>` : ''}</span></div>`).join('') : '<div class="empty">Aucune visite mesurée</div>'}</div>
+            <span class="d">${fmt(p.n)} visite${p.n > 1 ? 's' : ''} · chargement complet ${p.load ? sec(p.load) : '—'} · réaction ${p.inp ? sec(p.inp) : '—'} · ${p.kb ? kb(p.kb) : '—'} · Firebase ${p.fb ? sec(p.fb) : '—'}${p.err ? ` · <b style="color:var(--bad)">${fmt(p.err)} erreur${p.err > 1 ? 's' : ''}</b>` : ''}${p.inpc ? `<br>Réaction lente sur : <code>${esc(p.inpc)}</code>` : ''}${p.clsc ? `<br>Bloc qui saute : <code>${esc(p.clsc)}</code>` : ''}</span></div>`).join('') : '<div class="empty">Aucune visite mesurée</div>'}</div>
     </section>
 
     <section class="sec">
@@ -545,7 +562,7 @@ function exporter() {
     const resume = {
         pages_vues: A.vues, appareils: A.appareils, erreurs: A.errs.length, requetes_en_echec: A.reqFail,
         p75_ms: { lcp: A.lcp, fcp: A.fcp, inp: A.inp, ttfb: A.ttfb, chargement: A.load, firebase_connexion: A.fbc, firebase_lecture: A.fb }, cls_p75: A.cls,
-        par_page: A.parPage.map(p => ({ page: nomPage(p.p), chemin: p.p, visites: p.n, lcp_ms: p.lcp, chargement_ms: p.load, inp_ms: p.inp, ko: p.kb, firebase_ms: p.fb, erreurs: p.err })),
+        par_page: A.parPage.map(p => ({ page: nomPage(p.p), chemin: p.p, visites: p.n, lcp_ms: p.lcp, chargement_ms: p.load, inp_ms: p.inp, ko: p.kb, firebase_ms: p.fb, erreurs: p.err, ...(p.inpc ? { reaction_lente_sur: p.inpc } : {}), ...(p.clsc ? { bloc_qui_saute: p.clsc } : {}) })),
         par_village: A.parVillage.map(g => ({ village: nomVillage(g.v), id: g.v, visites: g.n, appareils: g.appareils, lcp_ms: g.lcp, ttfb_ms: g.ttfb, firebase_ms: g.fb, coupures: g.off, erreurs: g.err, requetes_en_echec: g.fail })),
         erreurs_groupees: A.erreurs.map(e => ({ type: e.t, message: e.m, occurrences: e.n, villages: [...e.villages].map(nomVillage), pages: [...e.pages], roles: [...e.roles], appareils: e.appareils.size, derniere: new Date(e.last).toISOString() })),
         recommandations: recommandations(A).map(r => ({ priorite: { bad: 'haute', warn: 'moyenne', good: 'aucune' }[r.c], levier: r.lev, titre: r.t, constat: r.constat.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), action: r.action })),

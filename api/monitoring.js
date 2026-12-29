@@ -52,7 +52,7 @@ function nettoyer(e, clientTs) {
         kb: int(e.kb, 1e6), nres: int(e.nres, 1e4), cres: int(e.cres, 1e4), third: int(e.third, 1e4),
         lt: int(e.lt, 1e5), ltms: int(e.ltms, 1e8), ltmax: int(e.ltmax, MS), off: int(e.off, 1e4),
         dur: int(e.dur, 1e7), net: str(e.net, 8), rtt: int(e.rtt, 1e5), dl: dec(e.dl, 1e4), sd: int(e.sd, 1),
-        mem: dec(e.mem, 1024), cpu: int(e.cpu, 1024), w: int(e.w, 1e5), ua: str(e.ua, 60), ver: str(e.ver, 40),
+        mem: dec(e.mem, 1024), cpu: int(e.cpu, 1024), w: int(e.w, 1e5), ua: str(e.ua, 60), ver: str(e.ver, 40), inpc: str(e.inpc, 80), clsc: str(e.clsc, 80),
         fb: int(e.fb, MS), fbc: int(e.fbc, MS), fbd: int(e.fbd, 1e4), rq };
     }
     case 'err':
