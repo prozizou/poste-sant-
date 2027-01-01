@@ -78,6 +78,7 @@ let allTickets   = [];
 let allMedVentes = [];
 let allStock     = [];
 let prixActuel   = 0;
+let filtreMedsTimer = null;   // attente de frappe de la recherche médicaments
 let panier       = [];          // [{nom, prix, stock_key, qte, stock_max}]
 let patientSelectionne = null;  // {name, age, attente}
 let loadedT = false, loadedM = false, loadedS = false;
@@ -585,8 +586,28 @@ onValue(stockRef, snap => {
     allStock = [];
     snap.forEach(c => { if (!c.val().archive) allStock.push({ ...c.val(), _key:c.key }); });
     allStock.sort((a,b)=>(a.nom||'').localeCompare(b.nom||''));
-    loadedS=true; renderMedGrid(''); checkLoadState();
+    loadedS=true; synchroniserPanier();
+    renderMedGrid(document.getElementById('m-search')?.value || ''); checkLoadState();
 });
+
+// Le panier garde le prix lu au moment de l'ajout. Si l'administrateur change
+// un prix pendant que la vente est ouverte, le serveur refuse (409 « Le prix de
+// la ligne a changé », 4 refus de suite le 30/12) : le panier suit le stock.
+function synchroniserPanier() {
+    if (!panier.length) return;
+    const parCle = new Map(allStock.map(m => [m._key, m]));
+    const changes = [];
+    panier.forEach(p => {
+        const m = parCle.get(p.stock_key);
+        if (!m) return; // retiré du stock : le serveur refusera avec un message clair
+        const prix = (m.prix_unitaire !== undefined && m.prix_unitaire !== null && m.prix_unitaire !== '') ? parseFloat(m.prix_unitaire) : 0;
+        if (Number.isFinite(prix) && prix !== p.prix) { changes.push(p.nom); p.prix = prix; }
+        p.stock_max = parseInt(m.quantite, 10) || 0;
+    });
+    if (!changes.length) return;
+    renderPanier();
+    toast(`Prix mis à jour depuis le stock : ${changes.join(', ')}. Vérifiez le total.`, 'err');
+}
 
 // ── TABS ─────────────────────────────────────────
 window.switchTab = function(t) {
@@ -594,6 +615,7 @@ window.switchTab = function(t) {
         document.getElementById('pane-'+id).classList.toggle('active', id===t);
         document.getElementById('tbtn-'+id).classList.toggle('active', id===t);
     });
+    histRafraichirVisibles();
 };
 
 // ── SECTIONS : Nouvelle opération / Historique ────
@@ -605,6 +627,7 @@ window.switchSection = function(s) {
     });
     document.getElementById('sbtn-nouvelle').classList.toggle('active', s === 'nouvelle');
     document.getElementById('sbtn-historique').classList.toggle('active', s === 'historique');
+    histRafraichirVisibles();
 };
 
 // ═══════════════════════════════════════════════
@@ -791,22 +814,80 @@ window.encaisserTicket = async function() {
     }
 };
 
-window.renderHistTickets = function() {
+// ── HISTORIQUE : rendu à la demande ─────────────────────────────────────
+// Export du 01/01/2027 : ouvrir l'onglet Historique figeait le téléphone de la
+// caisse (2 Go) jusqu'à 1,3 s. Chaque encaissement redessinait tout le mois,
+// deux fois (tableau ET cartes, l'une des deux étant masquée), même caché.
+// Désormais : rendu seulement quand l'historique est visible, une seule
+// présentation (celle affichée), et 30 lignes de plus par « Afficher plus ».
+const HIST_PAS = 30;
+const histEtat = {
+    tickets: { limite: HIST_PAS, sale: true, filtre: null, dessiner: () => dessinerHistTickets() },
+    meds:    { limite: HIST_PAS, sale: true, filtre: null, dessiner: () => dessinerHistMeds() }
+};
+function histVisible(quoi) {
+    const pane = document.getElementById(quoi === 'tickets' ? 'pane-ticket' : 'pane-med');
+    return !!pane?.classList.contains('active')
+        && !!pane.querySelector('.section-block[data-section="historique"]')?.classList.contains('active');
+}
+function vueCartes() {
+    const v = document.documentElement.dataset.view;
+    if (v === 'mobile') return true;
+    if (v === 'desktop') return false;
+    return window.matchMedia('(max-width: 900px)').matches;
+}
+function histDemander(quoi) {
+    const e = histEtat[quoi];
+    e.sale = true;
+    if (histVisible(quoi)) { e.sale = false; e.dessiner(); }
+}
+function histRafraichirVisibles() {
+    Object.entries(histEtat).forEach(([quoi, e]) => { if (e.sale && histVisible(quoi)) { e.sale = false; e.dessiner(); } });
+}
+// Liste limitée : la période choisie réinitialise la limite.
+function histTranche(quoi, list, filtre) {
+    const e = histEtat[quoi];
+    if (e.filtre !== filtre) { e.filtre = filtre; e.limite = HIST_PAS; }
+    return list.slice(0, e.limite);
+}
+function boutonPlus(quoi, reste) {
+    return reste > 0
+        ? `<button type="button" class="btn-hist-plus" data-record-action="histPlus" data-record-key="${quoi}">Afficher ${Math.min(reste, HIST_PAS)} de plus (${reste} restant${reste > 1 ? 's' : ''})</button>`
+        : '';
+}
+function histPlus(quoi) {
+    const e = histEtat[quoi];
+    if (!e) return;
+    e.limite += HIST_PAS;
+    e.dessiner();
+}
+// Vue mobile ↔ PC (view-mode.js) : l'autre présentation n'a pas été dessinée.
+new MutationObserver(() => { Object.keys(histEtat).forEach(histDemander); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-view'] });
+
+window.renderHistTickets = () => histDemander('tickets');
+window.renderHistMeds = () => histDemander('meds');
+
+function dessinerHistTickets() {
     const tbody=document.getElementById('hist-tickets');
     const cards=document.getElementById('hist-tickets-cards');
     const filter=document.getElementById('filter-tickets').value;
     if (besoinHistoriqueComplet(filter)) { chargerHistoriqueComplet(); return; }
-    let list = filterByPeriod(allTickets, filter);
+    const toute = filterByPeriod(allTickets, filter);
+    const list = histTranche('tickets', toute, filter);
+    const plus = boutonPlus('tickets', toute.length - list.length);
+    const cartes = vueCartes();
     const isAdmin = (sessionStorage.getItem('userRole') === 'admin');
     const countEl = document.getElementById('hist-tickets-count');
-    if (countEl) countEl.textContent = list.length ? `(${list.length})` : '';
+    if (countEl) countEl.textContent = toute.length ? `(${toute.length})` : '';
     if (!list.length) {
         const empty = `Aucun ticket pour cette période.`;
         tbody.innerHTML=`<tr><td colspan="7" class="hist-empty">${empty}</td></tr>`;
         if (cards) cards.innerHTML = `<div class="hist-empty">${ICON_BOX}<p>${empty}</p></div>`;
         return;
     }
-    tbody.innerHTML = list.map(x=>`
+    if (cartes) tbody.innerHTML = '';
+    else tbody.innerHTML = list.map(x=>`
         <tr${x.annule ? ' style="opacity:.55;"' : ''}>
             <td><span class="tbadge" style="background:var(--accent);color:white;">${esc(x.num_attente||'—')}</span></td>
             <td><strong>${esc(x.name||'—')}</strong></td>
@@ -820,9 +901,10 @@ window.renderHistTickets = function() {
                 ${isAdmin ? `<button type="button" class="btn-annuler" data-record-action="supprimerTicket" data-record-key="${esc(x._key)}">${ICON_TRASH}Supprimer</button>` : ''}
             </div></td>
         </tr>
-    `).join('');
+    `).join('') + (plus ? `<tr><td colspan="7" class="hist-plus-cell">${plus}</td></tr>` : '');
 
-    if (cards) cards.innerHTML = list.map(x => {
+    if (cards && !cartes) cards.innerHTML = '';
+    else if (cards) cards.innerHTML = list.map(x => {
         const menuId = 'ht-menu-' + x._key;
         return `<div class="hist-card${x.annule ? ' cancelled' : ''}">
             <div class="hist-card-head">
@@ -847,8 +929,8 @@ window.renderHistTickets = function() {
                 </div>` : ''}
             </div>
         </div>`;
-    }).join('');
-};
+    }).join('') + plus;
+}
 
 // Suppression d'un ticket saisi par erreur (administrateur) : ouvre la modale de motif.
 window.supprimerTicket = function(key) {
@@ -932,10 +1014,12 @@ function renderMedGrid(q) {
         return;
     }
     
+    clearTimeout(filtreMedsTimer);
+    const ql = String(q || '').trim().toLowerCase();
     const filtered = allStock.filter(m => {
-        if (!q) return true;
-        return (m.nom||'').toLowerCase().includes(q.toLowerCase()) ||
-               (m.categorie||'').toLowerCase().includes(q.toLowerCase());
+        if (!ql) return true;
+        return (m.nom||'').toLowerCase().includes(ql) ||
+               (m.categorie||'').toLowerCase().includes(ql);
     });
     
     if (!filtered.length) {
@@ -944,10 +1028,16 @@ function renderMedGrid(q) {
         return;
     }
     
-    const panierNoms = panier.map(p => p.stock_key);
-    
-    const items = filtered.map(m => {
-        const inPanier = panierNoms.includes(m._key);
+    const panierNoms = new Set(panier.map(p => p.stock_key));
+    const today = new Date(); today.setHours(0,0,0,0);
+    const aujourdHui = ymd(Date.now());
+    // Au-delà, la recherche affine : dessiner des centaines de lignes bloquait
+    // les téléphones d'entrée de gamme à chaque frappe et à chaque ajout.
+    const MAX_MEDS = 80;
+    const visibles = filtered.length > MAX_MEDS ? filtered.slice(0, MAX_MEDS) : filtered;
+
+    const items = visibles.map(m => {
+        const inPanier = panierNoms.has(m._key);
         const rawStock = m.quantite !== undefined ? m.quantite : 0;
         const stockNum = parseInt(rawStock, 10) || 0; 
         const seuilNum = parseInt(m.seuil_alerte, 10) || 10;
@@ -955,7 +1045,6 @@ function renderMedGrid(q) {
         const isLowStock = stockNum > 0 && stockNum <= seuilNum;
         const isOutOfStock = stockNum <= 0;
 
-        const today = new Date(); today.setHours(0,0,0,0);
         let perimStr = '', perimClass = '';
         if (m.date_peremption) {
             const pd = new Date(m.date_peremption);
@@ -972,7 +1061,7 @@ function renderMedGrid(q) {
         const prixHtml = hasPrix ? `<div class="med-prix">${esc(fmt(m.prix_unitaire))} FCFA</div>` : '';
         const catHtml = m.categorie ? ` · <span style="font-style:italic;">${esc(m.categorie)}</span>` : '';
 
-        const expired = !m.date_peremption || m.date_peremption < ymd(Date.now());
+        const expired = !m.date_peremption || m.date_peremption < aujourdHui;
         const isBlocked = inPanier || isOutOfStock || expired;
 
 
@@ -1003,16 +1092,20 @@ function renderMedGrid(q) {
             </div>`;
     }).filter(Boolean);
     
-    const hint = filtered.length > 4
+    const hint = filtered.length > MAX_MEDS
+        ? `<div class="med-grid-hint">${MAX_MEDS} médicaments affichés sur ${filtered.length} — tapez le nom pour trouver les autres</div>`
+        : filtered.length > 4
         ? `<div class="med-grid-hint">↕ ${filtered.length} médicaments trouvés — faites défiler</div>`
         : '';
         
     container.innerHTML = items.join('') + hint;
 }
 
+// Recherche : une frappe ne redessine plus toute la liste (INP 1 s relevé le
+// 31/12 sur le téléphone de la caisse) ; on attend une courte pause de saisie.
 window.filtrerMeds = function() {
-    const q=document.getElementById('m-search').value;
-    renderMedGrid(q);
+    clearTimeout(filtreMedsTimer);
+    filtreMedsTimer = setTimeout(() => renderMedGrid(document.getElementById('m-search').value), 150);
 };
 
 window.ajouterMed = function(key) {
@@ -1227,23 +1320,27 @@ window.encaisserMedicaments = async function() {
     }
 };
 
-window.renderHistMeds = function() {
+function dessinerHistMeds() {
     const tbody=document.getElementById('hist-meds');
     const cards=document.getElementById('hist-meds-cards');
     const filter=document.getElementById('filter-meds').value;
     if (besoinHistoriqueComplet(filter)) { chargerHistoriqueComplet(); return; }
-    let list=filterByPeriod(allMedVentes,filter);
+    const toute = filterByPeriod(allMedVentes, filter);
+    const list = histTranche('meds', toute, filter);
+    const plus = boutonPlus('meds', toute.length - list.length);
+    const cartes = vueCartes();
     // La suppression définitive est réservée à l'administrateur (le caissier a l'annulation).
     const isAdmin = (sessionStorage.getItem('userRole') === 'admin');
     const countEl = document.getElementById('hist-meds-count');
-    if (countEl) countEl.textContent = list.length ? `(${list.length})` : '';
+    if (countEl) countEl.textContent = toute.length ? `(${toute.length})` : '';
     if (!list.length) {
         const empty = 'Aucune vente pour cette période.';
         tbody.innerHTML=`<tr><td colspan="6" class="hist-empty">${empty}</td></tr>`;
         if (cards) cards.innerHTML = `<div class="hist-empty">${ICON_BOX}<p>${empty}</p></div>`;
         return;
     }
-    tbody.innerHTML=list.map(x=>`
+    if (cartes) tbody.innerHTML = '';
+    else tbody.innerHTML=list.map(x=>`
         <tr${x.annule ? ' style="opacity:.55;"' : ''}>
             <td><span class="tbadge ordo">MED-${esc(x._key.substring(0,6).toUpperCase())}</span></td>
             <td><strong>${esc(x.patient_nom||'—')}</strong></td>
@@ -1257,9 +1354,10 @@ window.renderHistMeds = function() {
                 ${isAdmin ? `<button type="button" class="btn-annuler" data-record-action="supprimerMed" data-record-key="${esc(x._key)}">${ICON_TRASH}Supprimer</button>` : ''}
             </div></td>
         </tr>
-    `).join('');
+    `).join('') + (plus ? `<tr><td colspan="6" class="hist-plus-cell">${plus}</td></tr>` : '');
 
-    if (cards) cards.innerHTML = list.map(x => {
+    if (cards && !cartes) cards.innerHTML = '';
+    else if (cards) cards.innerHTML = list.map(x => {
         const menuId = 'hm-menu-' + x._key;
         return `<div class="hist-card${x.annule ? ' cancelled' : ''}">
             <div class="hist-card-head">
@@ -1285,8 +1383,8 @@ window.renderHistMeds = function() {
                 </div>` : ''}
             </div>
         </div>`;
-    }).join('');
-};
+    }).join('') + plus;
+}
 
 // Suppression d'une vente saisie par erreur (administrateur) : ouvre la modale de motif.
 window.supprimerMed = function(key) {
@@ -1619,7 +1717,7 @@ function renderModifMedGrid(q) {
             ? `<div class="med-prix">${esc(fmt(m.prix_unitaire))} FCFA${inPanier ? ' ✓' : ''}</div>`
             : (inPanier ? '<div class="med-prix">✓</div>' : '');
         const catHtml = m.categorie ? ` · <span style="font-style:italic;">${esc(m.categorie)}</span>` : '';
-        const expired = !m.date_peremption || m.date_peremption < ymd(Date.now());
+        const expired = !m.date_peremption || m.date_peremption < aujourdHui;
         const isBlocked = inPanier || isOutOfStock || expired;
 
         return `
@@ -1794,6 +1892,7 @@ function filterByPeriod(list, period) {
 window.addEventListener('beforeunload', () => { arretTickets?.(); arretVentes?.(); off(stockRef); });
 // Dispatch explicite : aucun nom de fonction venant de la base n'est exécuté.
 bindRecordActions(document, {
+    histPlus: key => histPlus(key),
     reimprimerTicket: key => window.reimprimerTicket(key),
     ouvrirModalTicket: key => { window.closeAllDropdowns(); window.ouvrirModalTicket(key); },
     supprimerTicket: key => { window.closeAllDropdowns(); window.supprimerTicket(key); },

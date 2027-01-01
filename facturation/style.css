@@ -36,7 +36,10 @@ body {
 /* ════════════════════════════════
    PROGRESS BAR (Chargement)
 ════════════════════════════════ */
+/* Superposée en haut de l'écran : en flux, sa disparition remontait toute
+   la page de 4 px (décalage « div.page » 0,066 à chaque ouverture de la caisse). */
 .progress-container {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 300; pointer-events: none;
     width: 100%; background-color: var(--blue-bg); height: 4px; display: block;
 }
 progress { width: 100%; height: 100%; appearance: none; -webkit-appearance: none; border: none; display: block; }
@@ -396,6 +399,9 @@ progress:not([value])::-moz-progress-bar {
 .tbadge { font-size: 0.68rem; font-weight: 700; padding: 3px 8px; border-radius: 20px; background: var(--blue-bg); color: var(--primary); white-space: nowrap; }
 .tbadge.ordo { background: var(--purple-bg); color: var(--purple); }
 .hist-empty { text-align: center; color: var(--muted); padding: 28px; font-size: 0.86rem; }
+.hist-plus-cell { text-align: center; padding: 10px !important; }
+.btn-hist-plus { display: block; width: 100%; max-width: 320px; margin: 4px auto; padding: 10px 14px; border: 1px dashed var(--border, #cbd5e1); border-radius: 10px; background: #f8fafc; color: var(--accent-dark, #0f4c75); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.btn-hist-plus:hover { background: #eef5fb; }
 .hist-empty .icon { width: 1.8rem; height: 1.8rem; color: var(--border); display: block; margin: 0 auto 10px; }
 .hist-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .btn-annuler {

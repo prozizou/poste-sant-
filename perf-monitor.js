@@ -82,10 +82,12 @@
   window.addEventListener('error', e => {
     const t = e.target;
     if (t && t !== window && (t.src || t.href)) { erreur('ressource', 'Échec de chargement : ' + (t.tagName || '').toLowerCase(), t.src || t.href, 0, ''); return; }
+    if (e.error && e.error.psRedirection) return; // départ voulu vers la page de connexion
     erreur('js', e.message, e.filename, e.lineno, e.error && e.error.stack);
   }, true);
   window.addEventListener('unhandledrejection', e => {
     const r = e.reason;
+    if (r && r.psRedirection) return;
     erreur('promesse', r && r.message ? r.message : String(r), '', 0, r && r.stack);
   });
   const origError = console.error;
