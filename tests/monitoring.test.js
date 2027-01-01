@@ -191,3 +191,59 @@ test('La supervision garde l’élément en cause d’une réaction lente ou d�
   assert.match(fs.readFileSync(path.join(root, 'api/monitoring.js'), 'utf8'), /inpc: str\(e\.inpc, 80\), clsc: str\(e\.clsc, 80\)/);
   assert.match(fs.readFileSync(path.join(root, 'accueil/supervision.html'), 'utf8'), /reaction_lente_sur/);
 });
+
+test('La caisse ne dessine l’historique que lorsqu’il est ouvert, par tranches', () => {
+  const js = fs.readFileSync(path.join(root, 'facturation/script.js'), 'utf8');
+  assert.match(js, /window\.renderHistTickets = \(\) => histDemander\('tickets'\)/);
+  assert.match(js, /window\.renderHistMeds = \(\) => histDemander\('meds'\)/);
+  assert.match(js, /if \(histVisible\(quoi\)\) \{ e\.sale = false; e\.dessiner\(\); \}/);
+  assert.match(js, /const HIST_PAS = 30;/);
+  // Une seule présentation est construite : le tableau OU les cartes.
+  assert.match(js, /if \(cartes\) tbody\.innerHTML = '';/);
+  assert.match(js, /if \(cards && !cartes\) cards\.innerHTML = '';/);
+  assert.match(js, /histPlus: key => histPlus\(key\)/);
+  const sw = js.slice(js.indexOf('window.switchSection'), js.indexOf('window.switchSection') + 500);
+  assert.match(sw, /histRafraichirVisibles\(\)/);
+});
+
+test('La recherche de médicaments attend une pause de saisie et limite la liste', () => {
+  const js = fs.readFileSync(path.join(root, 'facturation/script.js'), 'utf8');
+  assert.match(js, /filtreMedsTimer = setTimeout\(\(\) => renderMedGrid\(document\.getElementById\('m-search'\)\.value\), 150\)/);
+  assert.match(js, /const MAX_MEDS = 80;/);
+});
+
+test('Le panier suit le prix du stock pour éviter le refus « Le prix de la ligne a changé »', () => {
+  const js = fs.readFileSync(path.join(root, 'facturation/script.js'), 'utf8');
+  assert.match(js, /loadedS=true; synchroniserPanier\(\);/);
+  const vm = require('node:vm');
+  const debut = js.indexOf('function synchroniserPanier');
+  const src = js.slice(debut, js.indexOf('\n}\n', debut) + 2);
+  const ctx = { allStock: [{ _key: 'm1', prix_unitaire: '750', quantite: 4 }], panier: [{ nom: 'A', stock_key: 'm1', prix: 500, qte: 2 }], rendu: 0, msg: '' };
+  ctx.renderPanier = () => { ctx.rendu++; };
+  ctx.toast = m => { ctx.msg = m; };
+  vm.runInNewContext(src + ';synchroniserPanier();', ctx);
+  assert.equal(ctx.panier[0].prix, 750);
+  assert.equal(ctx.panier[0].stock_max, 4);
+  assert.equal(ctx.rendu, 1);
+  assert.match(ctx.msg, /Prix mis à jour/);
+});
+
+test('La barre de chargement de la caisse ne décale pas la page', () => {
+  const css = fs.readFileSync(path.join(root, 'facturation/style.css'), 'utf8');
+  assert.match(css, /\.progress-container \{\s*position: fixed;/);
+});
+
+test('Le départ vers la connexion (session expirée) n’est pas compté comme erreur', () => {
+  assert.match(fs.readFileSync(path.join(root, 'village-client.js'), 'utf8'), /e\.psRedirection = true;\s*throw e;/);
+  const mon = fs.readFileSync(path.join(root, 'perf-monitor.js'), 'utf8');
+  assert.match(mon, /if \(e\.error && e\.error\.psRedirection\) return;/);
+  assert.match(mon, /if \(r && r\.psRedirection\) return;/);
+});
+
+test('Le menu super administrateur réserve la place du bandeau et des villages', () => {
+  const html = fs.readFileSync(path.join(root, 'accueil/menu_superadmin.html'), 'utf8');
+  assert.match(html, /<script src="\/reserve-hauteur\.js"><\/script>/);
+  assert.match(html, /<div class="abo-banner" id="abo-banner">/);
+  assert.match(html, /psReserve\('superadmin', '#abo-banner, #sec-req, #villages'\)/);
+  assert.match(html, /place\.liberer\(\)/);
+});

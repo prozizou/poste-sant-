@@ -83,7 +83,12 @@ export async function chargerVillage() {
       if (!location.pathname.endsWith('/index.html') && location.pathname !== '/') {
         location.replace(new URL('/index.html', location.origin));
       }
-      throw new Error('Affectation à un village absente ou inaccessible : contacter l’administrateur.');
+      // Arrête le module de la page. Quand la page part vers la connexion
+      // (session expirée, jeton refusé), ce n'est pas une panne : la
+      // supervision ne la compte pas comme erreur (export du 01/01/2027).
+      const e = new Error('Affectation à un village absente ou inaccessible : contacter l’administrateur.');
+      e.psRedirection = true;
+      throw e;
     }
     afficherVillage();
     return ctx;

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="/perf-monitor.js"></script>
+<script src="/reserve-hauteur.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1a3a5c">
 <title>Super administration — Postes de santé</title>
@@ -210,9 +211,11 @@ select.fc{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xml
     </div>
 
     <!-- Abonnements mensuels (Wave) -->
-    <div class="abo-banner" id="abo-banner" hidden>
+    <!-- Visible dès le départ : apparaître après la réponse du serveur
+         poussait toute la liste des villages vers le bas (décalage 0,061). -->
+    <div class="abo-banner" id="abo-banner">
         <h2 id="abo-banner-t">Abonnements du mois</h2>
-        <p id="abo-banner-p"></p>
+        <p id="abo-banner-p" style="margin-bottom:0">Chargement des abonnements…</p>
     </div>
 
     <!-- Supervision des performances et erreurs (tous les villages) -->
@@ -264,6 +267,10 @@ select.fc{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xml
     </section>
 
 </main>
+<script>
+    // Même hauteur qu'à la dernière visite pour le bandeau et la liste des villages.
+    window.__psPlaceSA = window.psReserve && psReserve('superadmin', '#abo-banner, #sec-req, #villages');
+</script>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script type="module">
@@ -480,6 +487,7 @@ async function load(){
         $('st-demandes').textContent=demandes;
         // Ouvre la section demandes s'il y en a de nouvelles.
         if(demandes>0)$('sec-req').classList.add('open');
+        if(window.__psPlaceSA){const place=window.__psPlaceSA;window.__psPlaceSA=null;setTimeout(()=>place.liberer(),0);}
     }catch(e){toast('Accès central refusé : '+e.message,'err');setTimeout(()=>location.replace('../index.html'),2200);}
 }
 

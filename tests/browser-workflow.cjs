@@ -148,6 +148,9 @@ async function main(){
    const context=await contextFor(store),page=await context.newPage();
    await page.goto(base+'/facturation/facturation.html');
    await page.waitForFunction(()=>sessionStorage.getItem('userRole')==='admin');
+   // L'historique n'est dessiné qu'une fois ouvert (onglet Historique).
+   assert.equal(await page.locator('[data-record-action="supprimerTicket"]').count(),0);
+   await page.locator('#sbtn-historique').click();
    await page.waitForFunction(()=>document.querySelector('[data-record-action="supprimerTicket"]'));
    await page.evaluate(key=>window.supprimerTicket(key),ticket.key);
    await page.locator('#suppr-confirm-btn').click();
